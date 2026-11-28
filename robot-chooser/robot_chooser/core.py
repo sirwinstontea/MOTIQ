@@ -494,15 +494,18 @@ class Chooser:
         tooling = _analyse(self.load_types(), hw.components)
         kind = tooling["gripper_kind"]
         caps = ["named_targets", "path_check"] + (["symbolic_gripper"] if kind == "symbolic" else [])
+        # Station file + base frame follow the .robot stem (build_arm_stations / import_arm),
+        # not the display model — imports use stations/imported_{id}.robot + imported_{id} Base.
+        file_stem = Path(r.library_file).stem if r.library_file else r.model
         return {
             "model": r.model,
             "dof": r.dof,
             "backend": hw.backend,
-            "station_name": r.station_name or f"MOTIQ {r.model} Demo",
-            "station_path": f"stations/{r.model}_demo.rdk",
+            "station_name": r.station_name or f"{file_stem} Controller Demo",
+            "station_path": f"stations/{file_stem}_demo.rdk",
             "robot_library_file": f"stations/{r.library_file}" if r.library_file else None,
             "robot_item_name": r.robodk_item_name,
-            "base_frame": f"{r.model} Base",
+            "base_frame": f"{file_stem} Base",
             "tool_frame": "Gripper TCP",
             "gripper_kind": kind,
             "tcp_offset_m_rad": list(tooling["tcp_offset_m_rad"]),
@@ -725,6 +728,9 @@ class Chooser:
             raise ChooserError("VALIDATION_ERROR", str(e))
         except RuntimeError as e:
             raise ChooserError("LAYOUT_FAILED", str(e), 422)
+        except SystemExit as e:
+            # build_arm_stations helpers raise SystemExit — must not kill the HTTP worker thread
+            raise ChooserError("IMPORT_FAILED", str(getattr(e, "code", None) or e or "import aborted"), 502)
         except Exception as e:
             raise ChooserError("IMPORT_FAILED", f"{e.__class__.__name__}: {e}", 502)
 
@@ -804,24 +810,25 @@ class Chooser:
             labels = sorted({name.lower(), oid.lower(), *[a.lower() for a in aliases]})
             cleaned.append({"id": oid, "name": name, "aliases": aliases, "role": role, "class_labels": labels})
 
-        path = self.objects_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"objects": cleaned}, indent=2) + "\n", encoding="utf-8")
+        with self._lock:
+            path = self.objects_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"objects": cleaned}, indent=2) + "\n", encoding="utf-8")
 
-        # YOLO-World vocab for open-vocab tracking
-        vocab_path = self.vocab_path()
-        vocab = {}
-        for o in cleaned:
-            for lab in o["class_labels"]:
-                vocab[lab] = {"name": o["name"], "color": None, "tags": [o["role"]], "size_cm": None}
-        try:
-            vocab_path.parent.mkdir(parents=True, exist_ok=True)
-            vocab_path.write_text(json.dumps(vocab, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        except OSError:
-            pass
+            # YOLO-World vocab for open-vocab tracking
+            vocab_path = self.vocab_path()
+            vocab = {}
+            for o in cleaned:
+                for lab in o["class_labels"]:
+                    vocab[lab] = {"name": o["name"], "color": None, "tags": [o["role"]], "size_cm": None}
+            try:
+                vocab_path.parent.mkdir(parents=True, exist_ok=True)
+                vocab_path.write_text(json.dumps(vocab, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            except OSError:
+                pass
 
-        merged_into = self._merge_object_labels_into_scenes(cleaned)
-        return {"objects": cleaned, "scenes_updated": merged_into, "vocab_path": str(vocab_path)}
+            merged_into = self._merge_object_labels_into_scenes(cleaned)
+            return {"objects": cleaned, "scenes_updated": merged_into, "vocab_path": str(vocab_path)}
 
     def _merge_object_labels_into_scenes(self, objects: list[dict]) -> list[str]:
         """Attach class_labels to matching scene object ids, or add placeholder pickable entries."""
@@ -830,19 +837,19 @@ class Chooser:
         cat = self.load_catalog()
         active = cat.get(hw.active_robot)
         candidates: list[Path] = []
-        # active generated scene
+        # Only mutate generated/active scene files — never scene.example.yaml (BASE_SCENE for arm import).
         for p in (self.ctrl_cfg / "scene.yaml",):
             if p.is_file():
                 candidates.append(p)
         if active and active.scene_file:
             for root in (self.ctrl_cfg / "scenes", self.ctrl_cfg):
                 p = root / active.scene_file
-                if p.is_file():
+                if p.is_file() and p.name != "scene.example.yaml":
                     candidates.append(p)
-        # also scene.example for mock/default
-        ex = self.ctrl_cfg / "scene.example.yaml"
-        if ex.is_file():
-            candidates.append(ex)
+
+        # ObjectDef forbids unknown keys (no "description"); keep only schema fields when cloning.
+        _OBJ_KEYS = {"dimensions_m", "mass_kg", "approach_target", "grasp_target", "lift_target",
+                     "class_labels", "station_item", "push"}
 
         seen = set()
         for path in candidates:
@@ -865,16 +872,13 @@ class Chooser:
                     changed = True
                 elif o["role"] == "pickable" and objs:
                     # clone first pickable object's targets as placeholders for the new name
-                    donor_id, donor = next(iter(objs.items()))
-                    if not isinstance(donor, dict):
+                    donor = next((v for v in objs.values() if isinstance(v, dict)), None)
+                    if donor is None or o["id"] in objs:
                         continue
-                    if o["id"] not in objs:
-                        objs[o["id"]] = {
-                            **{k: v for k, v in donor.items() if k != "class_labels"},
-                            "class_labels": o["class_labels"],
-                            "description": f"User object '{o['name']}' (taught targets cloned from {donor_id}; re-teach in RoboDK for a real cell)",
-                        }
-                        changed = True
+                    clone = {k: v for k, v in donor.items() if k in _OBJ_KEYS and k != "class_labels"}
+                    clone["class_labels"] = list(o["class_labels"])
+                    objs[o["id"]] = clone
+                    changed = True
             if changed:
                 try:
                     # preserve generated header if present
