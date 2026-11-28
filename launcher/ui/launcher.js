@@ -327,7 +327,17 @@ function render() {
   const r = route();
   sidebar(r);
   if (r.name === 'q' || r.name === 'edit') {
-    const q = visible().find((x) => x.id === r.id) || visible()[0];
+    const qs = visible();
+    let q = qs.find((x) => x.id === r.id);
+    if (!q) {
+      // Answer hid this question (e.g. declined Wi-Fi trust → client=pc). Stay on Device, don't jump to robot.
+      const pref = r.id === 'lan_ack' ? 'client' : null;
+      q = (pref && qs.find((x) => x.id === pref)) || qs[0];
+      if (q) {
+        go(`#${r.name}/${q.id}`);
+        return;
+      }
+    }
     renderQuestion(q, r.name === 'edit');
   } else if (r.name === 'summary') renderSummary();
   else if (r.name === 'install') renderInstall();
@@ -348,7 +358,11 @@ function order(r) {
 function step(dir) {
   const qs = visible();
   const r = route();
-  const i = qs.findIndex((q) => q.id === r.id);
+  let i = qs.findIndex((q) => q.id === r.id);
+  if (i < 0) {
+    // Hidden route (e.g. #q/lan_ack after declining): treat as Device, not as start of the wizard.
+    i = Math.max(0, qs.findIndex((q) => q.id === (r.id === 'lan_ack' ? 'client' : qs[0]?.id)));
+  }
   if (dir < 0) go(i <= 0 ? '#welcome' : `#q/${qs[i - 1].id}`);
   else go(i >= qs.length - 1 ? '#summary' : `#q/${qs[i + 1].id}`);
 }
@@ -393,8 +407,14 @@ document.addEventListener('click', (e) => {
   if (t.dataset.go) go(t.dataset.go);
   else if (t.dataset.act) act(t.dataset.act);
   else if (t.dataset.pick !== undefined) {
-    const q = QUESTIONS.find((x) => x.id === route().id);
+    const r = route();
+    const q = QUESTIONS.find((x) => x.id === r.id);
     q.set(S.cfg, t.dataset.pick, S.det);
+    // Declining Wi-Fi trust hides lan_ack — jump to Device instead of leaving a stale hash.
+    if (r.id === 'lan_ack' && S.cfg.client === 'pc') {
+      go(`#${r.name === 'edit' ? 'edit' : 'q'}/client`);
+      return;
+    }
     const scroll = $('screen').scrollTop;
     render();
     $('screen').scrollTop = scroll;

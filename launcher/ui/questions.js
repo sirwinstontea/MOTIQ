@@ -230,6 +230,7 @@ const QUESTIONS = [
     ]),
     get: (c) => (c.lan_ack ? 'yes' : ''),
     set: (c, v) => { if (v === 'yes') c.lan_ack = true; else { c.lan_ack = false; c.client = 'pc'; } },
+    valid: (c) => ((c.client === 'phone' || c.client === 'both') && !c.lan_ack ? 'Choose one' : ''),
     summary: (c) => (c.lan_ack ? 'Accepted' : 'Not accepted'),
   },
   {
