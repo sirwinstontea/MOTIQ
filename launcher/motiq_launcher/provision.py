@@ -213,7 +213,9 @@ def install_controller(job: Job, uv: str) -> None:
 def install_vision(job: Job, uv: str) -> None:
     key = _hash(*VISION_REQS)
     py = paths.venv_python(paths.CV / ".venv")
-    if _done().get("vision") == key and _good_venv(py):
+    done = _done().get("vision")
+    # Accept either a full install or a previous norealsense fallback for this same requirements hash.
+    if done in (key, f"{key}:norealsense") and _good_venv(py):
         job.step("vision", "done", "already installed")
         return
     py = make_venv(job, uv, paths.CV / ".venv")
@@ -222,6 +224,7 @@ def install_vision(job: Job, uv: str) -> None:
         args += ["-r", r]
     try:
         job.run([uv, "pip", "install", "--python", py, *args])
+        _mark("vision", key)
     except RuntimeError:
         # the RealSense wheel only exists for some platforms / Python versions; everything else works without it
         job.log("retrying without the optional RealSense driver")
@@ -232,7 +235,8 @@ def install_vision(job: Job, uv: str) -> None:
             tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
             args += ["-r", tmp]
         job.run([uv, "pip", "install", "--python", py, *args])
-    _mark("vision", key)
+        # Do not mark the full requirements hash as done — a later run should retry with RealSense.
+        _mark("vision", f"{key}:norealsense")
 
 
 def install_app(job: Job, node_exe: str) -> None:

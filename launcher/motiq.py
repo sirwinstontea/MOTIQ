@@ -34,6 +34,17 @@ def _call(port: int, path: str, method: str = "GET") -> dict | None:
         return None
 
 
+def _alert(msg: str) -> None:
+    """Print and, for the windowed MOTIQ.exe build, show a MessageBox so bind failures are not silent."""
+    print(msg, file=sys.stderr)
+    if paths.WIN and getattr(sys, "frozen", False) and os.environ.get("MOTIQ_NO_WINDOW") != "1":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, msg, "MOTIQ", 0x10)  # MB_ICONERROR
+        except Exception:
+            pass
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="MOTIQ launcher")
     ap.add_argument("--setup", action="store_true", help="open the settings / setup screens")
@@ -60,12 +71,18 @@ def main() -> int:
     try:
         httpd, launcher = server.serve(port)
     except OSError as e:
-        print(f"Port {port} is in use ({e}). Close the other program or start with --port.")
+        _alert(f"Port {port} is in use ({e}). Close the other MOTIQ window or start with --port.")
         return 1
     cfg = config.load()
     print(f"MOTIQ launcher on http://127.0.0.1:{port}  (repo: {paths.ROOT})")
     if cfg.get("configured") and not a.setup:
-        launcher.start()                       # configured before: start the stack straight away
+        try:
+            launcher.start()                       # configured before: start the stack straight away
+        except Exception as e:
+            _alert(f"MOTIQ could not start: {e}")
+            launcher.stop()
+            httpd.shutdown()
+            return 1
     window.open_launcher(port, "#settings" if a.setup else "")
 
     try:
