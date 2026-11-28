@@ -84,6 +84,7 @@ https://github.com/user-attachments/assets/c433b312-f28f-40be-991c-45dd7797bb21
 - [Architecture](#architecture)
 - [Repository structure](#repository-structure)
 - [Requirements](#requirements)
+- [Install](#install)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Skills](#skills)
@@ -266,6 +267,57 @@ For a full-control workstation on **your PC** (UI + local backends, RoboDK sim b
 cd desktop && npm install && npm start
 # or build: npm run dist:win | dist:mac | dist:linux
 ```
+
+## Install
+
+There are three ways in. The **Windows `.exe` installer** (from Releases, or built yourself) and **`MOTIQ.bat` / `./motiq.sh`** open the **same setup wizard**; only the install packaging differs. You can switch between these later.
+
+| Way | Who it’s for | Needs |
+|---|---|---|
+| **Windows installer** (`.exe`) | End users on Windows | Nothing to run it (no admin). Building it needs [uv](https://docs.astral.sh/uv/) + [Inno Setup 6.3+](https://jrsoftware.org/isdl.php) |
+| **Without the installer** | Windows / macOS / Linux from a clone | Python 3.10+ (or [uv](https://docs.astral.sh/uv/)) to start the wizard |
+| **By hand** | Developers | Python 3.10–3.12, Node.js 20+ — see [Quick start](#quick-start) |
+
+The wizard asks one question per screen (robot arm, how it runs, tool, camera, AI key, language, device, speed limit), then installs Python 3.12, the packages and the app, writes config, starts every service and opens MOTIQ. **Just try it** / **I don't know yet** on the first screen skips the questions and opens the app with its built-in simulated arm.
+
+Change any answer later in the launcher's **Settings** (Start menu → *MOTIQ Settings* after an `.exe` install, `MOTIQ.bat --setup` / `./motiq.sh --setup`, or **Settings → Reconfigure MOTIQ** inside the app). See [`launcher/`](launcher) and [`installer/`](installer).
+
+### Windows — same experience as downloading from GitHub
+
+Building `MOTIQ-Setup.exe` locally produces the **same installer** you would download from [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Running that `.exe` is the full install experience (copies into `%LOCALAPPDATA%\Programs\MOTIQ`, Start menu + desktop shortcuts, then opens the setup wizard). Until a Release is published, build it yourself:
+
+```powershell
+git clone https://github.com/sirwinstontea/MOTIQ.git
+cd MOTIQ
+# Needs: uv (https://docs.astral.sh/uv/) and Inno Setup 6.3+ (https://jrsoftware.org/isdl.php)
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+.\installer\dist\MOTIQ-Setup.exe
+```
+
+Or, if a Release already has the artifact: download `MOTIQ-Setup.exe` and run it — no clone, no build tools.
+
+**Without building the `.exe`** (same wizard, but runs from your clone — no Inno install / shortcuts):
+
+```powershell
+git clone https://github.com/sirwinstontea/MOTIQ.git
+cd MOTIQ
+.\MOTIQ.bat
+```
+
+Needs Python 3.10+ on PATH (or `uv`). Extra flags: `MOTIQ.bat --setup`, `MOTIQ.bat --stop`.
+
+### macOS / Linux — no `.exe`; same wizard via the shell launcher
+
+There is no Inno/`MOTIQ-Setup.exe` on macOS or Linux. Clone the repo and run the shell launcher — you get the **same setup wizard and stack**, living in the clone folder (not a system-wide installer):
+
+```bash
+git clone https://github.com/sirwinstontea/MOTIQ.git
+cd MOTIQ
+chmod +x motiq.sh
+./motiq.sh
+```
+
+Needs Python 3.10+ (or `uv`). Extra flags: `./motiq.sh --setup`, `./motiq.sh --stop`.
 
 ## Quick start
 

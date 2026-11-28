@@ -15,6 +15,10 @@ const env = {
   get xaiKey() {
     return d('EXPO_PUBLIC_XAI_API_KEY', process.env.EXPO_PUBLIC_XAI_API_KEY ?? '');
   },
+  // installed MOTIQ: the launcher's local xAI proxy, which keeps the key on the PC (see lib/xai.ts)
+  get xaiProxy() {
+    return (process.env.EXPO_PUBLIC_XAI_PROXY ?? '').replace(/\/$/, '');
+  },
   get voiceModel() {
     return process.env.EXPO_PUBLIC_GROK_VOICE_MODEL || 'grok-voice-latest';
   },
@@ -22,6 +26,7 @@ const env = {
     return process.env.EXPO_PUBLIC_GROK_VOICE || 'eve';
   },
   // Optional BCP-47 hint for ASR (e.g. "it", "ja", "es-MX"). Empty = auto-detect all Grok Voice languages.
+  // Spanish/Portuguese need a regional tag; bare "es" / "pt" are ignored by the API.
   get languageHint() {
     return (process.env.EXPO_PUBLIC_GROK_LANGUAGE_HINT ?? '').trim();
   },
@@ -55,6 +60,10 @@ const env = {
   },
   get cameras() {
     return process.env.EXPO_PUBLIC_CAMERAS ?? '';
+  },
+  // MOTIQ launcher (../launcher): setup wizard + settings on the robot PC, always 127.0.0.1 (it holds the keys)
+  get launcherUrl() {
+    return (process.env.EXPO_PUBLIC_LAUNCHER_URL ?? '').replace(/\/$/, '');
   },
 };
 

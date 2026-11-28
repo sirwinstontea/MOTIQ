@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -46,7 +48,7 @@ export default function Settings({ open, onClose }: Props) {
   const { c, mode, setMode } = useTheme();
   const s = useStyles(makeStyles);
   const mobile = useWindowDimensions().width < 641;
-  const auth = env.tokenUrl ? 'token server' : env.xaiKey ? 'api key (dev)' : 'not set';
+  const auth = env.tokenUrl ? 'token server' : env.xaiProxy ? 'MOTIQ (key kept on this PC)' : env.xaiKey ? 'api key (dev)' : 'not set';
   const full = useFullAccess();
 
   const [chooserUrl, setChooserUrlState] = useState('');
@@ -77,7 +79,7 @@ export default function Settings({ open, onClose }: Props) {
   }, []);
 
   useEffect(() => {
-    if (open) load();
+    if (open && !env.launcherUrl) load();
   }, [open, load]);
 
   const saveUrl = async () => {
@@ -145,6 +147,36 @@ export default function Settings({ open, onClose }: Props) {
             <Text style={[s.overline, { marginTop: 0 }]}>Appearance</Text>
             <Segmented options={modes} value={mode} onChange={setMode} stretch />
 
+            {!!env.launcherUrl && (
+              <>
+                <Text style={s.overline}>Setup</Text>
+                {Platform.OS === 'web' ? (
+                  <Button
+                    label="Robot, camera and AI"
+                    icon="settings-outline"
+                    block
+                    onPress={() => Linking.openURL(`${env.launcherUrl}/#settings`)}
+                  />
+                ) : (
+                  <Text style={s.sectionHint}>Change these in MOTIQ on the robot PC.</Text>
+                )}
+              </>
+            )}
+
+            <Text style={s.overline}>Real arm</Text>
+            <View style={[s.row, { borderBottomWidth: 0 }]}>
+              <View style={{ flexShrink: 1 }}>
+                <Text style={s.rowLabel}>Full access</Text>
+                <Text style={[s.rowValue, full && { color: c.warn }]}>
+                  {full ? 'Motion asks before every move' : 'Skills need approval first'}
+                </Text>
+              </View>
+              <Switch value={full} onValueChange={setFullAccess} />
+            </View>
+
+            {/* developer details: only when the app runs without the MOTIQ launcher, which sets all of this up */}
+            {!env.launcherUrl && (
+            <>
             <Text style={s.overline}>Connections</Text>
             <Row label="Grok voice" value={`${env.voiceModel} · ${env.voice}`} />
             <Row label="Auth" value={auth} color={auth === 'not set' ? c.warn : undefined} />
@@ -246,20 +278,8 @@ export default function Settings({ open, onClose }: Props) {
 
             {msg && <Text style={[s.hint, { color: c.ok, marginTop: 10 }]}>{msg}</Text>}
             {err && <Text style={[s.hint, { color: c.bad, marginTop: 10 }]}>{err}</Text>}
-
-            <Text style={s.overline}>Real arm</Text>
-            <View style={[s.row, { borderBottomWidth: 0 }]}>
-              <View style={{ flexShrink: 1 }}>
-                <Text style={s.rowLabel}>Full access</Text>
-                <Text style={[s.rowValue, full && { color: c.warn }]}>
-                  {full
-                    ? 'ON: Motion plans and runs skills and tasks; it tells you the plan and waits for your yes before the real arm moves'
-                    : 'Off: skills also need approval in the Skills tab first'}
-                </Text>
-              </View>
-              <Switch value={full} onValueChange={setFullAccess} />
-            </View>
-            <Text style={s.hint}>On at every app start. Say "safe mode" / "full access off" to turn it off.</Text>
+            </>
+            )}
           </ScrollView>
         </Pressable>
       </Pressable>
