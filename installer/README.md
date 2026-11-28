@@ -2,8 +2,13 @@
 
 Builds `dist/MOTIQ-Setup.exe`, a one-click Windows installer that needs no admin rights.
 
+**Same artifact as a GitHub Release download:** running `build.ps1` then `dist\MOTIQ-Setup.exe` is the same end-user experience as downloading `MOTIQ-Setup.exe` from Releases (install under `%LOCALAPPDATA%\Programs\MOTIQ`, shortcuts, then the setup wizard). macOS/Linux have no `.exe`; use `./motiq.sh` from the repo root for the same wizard. See the [Install](../README.md#install) section in the root README.
+
 ```powershell
+git clone -b added-exe-installer-wip https://github.com/sirwinstontea/MOTIQ.git
+cd MOTIQ
 powershell -ExecutionPolicy Bypass -File installer\build.ps1
+.\installer\dist\MOTIQ-Setup.exe
 ```
 
 Build needs git, [uv](https://docs.astral.sh/uv/) and [Inno Setup](https://jrsoftware.org/isdl.php) 6.3+ (`ISCC.exe` on
