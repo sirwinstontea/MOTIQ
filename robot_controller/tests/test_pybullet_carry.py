@@ -96,6 +96,28 @@ def test_a_push_follows_where_the_camera_saw_the_bucket(robot_cfg, scene_cfg):
         arm.disconnect()
 
 
+def test_a_direction_rebuilds_the_push_and_offsets_the_approach(robot_cfg, scene_cfg):
+    pytest.importorskip("pybullet")
+    from robot_control.backends.pybullet_sim import PyBulletSimController
+
+    arm = PyBulletSimController(robot_cfg, scene_cfg)
+    arm.connect()
+    try:
+        seen = [-0.62, -0.24, 0.05]
+        arm.retarget_push("blue_bucket_01", seen, dir_xy=[0.0, 1.0], dir_z=0.0)
+        start = arm._targets["blue_bucket_01_push_start"]
+        end = arm._targets["blue_bucket_01_push_end"]
+        assert end[1] > start[1]
+        assert start[2] >= 0.04
+        arm.retarget_pick("orange_screw_03", [-0.62, 0.08, 0.04], approach_offset_xy=[0.0, 0.08])
+        assert arm._targets["orange_screw_03_approach"][1] == pytest.approx(0.16, abs=1e-6)
+        assert arm._targets["orange_screw_03_grasp"][1] == pytest.approx(0.08, abs=1e-6)
+        assert arm._targets["orange_screw_03_grasp"][2] == pytest.approx(
+            scene_cfg.targets["orange_screw_03_grasp"].pose_m_rad[2])
+    finally:
+        arm.disconnect()
+
+
 def test_reset_sends_the_arm_home_and_puts_a_held_part_back(robot_cfg, scene_cfg):
     pytest.importorskip("pybullet")
     from robot_control.backends.pybullet_sim import PyBulletSimController

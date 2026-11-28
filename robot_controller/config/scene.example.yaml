@@ -24,6 +24,9 @@ targets:
   scan_center:   {pose_m_rad: [-0.55,  0.00, 0.400, 3.14159, 0, 0]}
   scan_left:     {pose_m_rad: [-0.55,  0.20, 0.400, 3.14159, 0, 0]}
   scan_delivery: {pose_m_rad: [-0.45,  0.20, 0.300, 3.14159, 0, 0]}
+  # Spare poses a wave rewrites at runtime (camera point + a direction). Nothing else uses them.
+  free_a: {pose_m_rad: [-0.55, 0.00, 0.300, 3.14159, 0, 0]}
+  free_b: {pose_m_rad: [-0.55, 0.06, 0.300, 3.14159, 0, 0]}
 
   # --- Drop INTO the blue bucket (139 mm wide, 115 mm tall): held object released above the rim.
   # place z = rim 0.115 + half a 90 mm screw below the TCP + 30 mm margin. Simulation placeholder: re-teach on a real cell.
@@ -40,6 +43,10 @@ targets:
   green_ring_02_approach: {pose_m_rad: [-0.62, -0.07, 0.250, 3.14159, 0, 0]}
   green_ring_02_grasp:    {pose_m_rad: [-0.62, -0.07, 0.0250, 3.14159, 0, 0]}
   green_ring_02_lift:     {pose_m_rad: [-0.62, -0.07, 0.300, 3.14159, 0, 0]}
+  green_ring_02_push_above: {pose_m_rad: [-0.62, -0.02, 0.250, 3.14159, 0, 0]}
+  green_ring_02_push_start: {pose_m_rad: [-0.62, -0.02, 0.040, 3.14159, 0, 0]}
+  green_ring_02_push_end:   {pose_m_rad: [-0.62,  0.03, 0.040, 3.14159, 0, 0]}
+  green_ring_02_push_lift:  {pose_m_rad: [-0.62,  0.03, 0.250, 3.14159, 0, 0]}
   orange_screw_03_approach: {pose_m_rad: [-0.62, +0.08, 0.250, 3.14159, 0, 0]}
   orange_screw_03_grasp:    {pose_m_rad: [-0.62, +0.08, 0.0450, 3.14159, 0, 0]}
   orange_screw_03_lift:     {pose_m_rad: [-0.62, +0.08, 0.300, 3.14159, 0, 0]}
@@ -83,6 +90,8 @@ objects:
     lift_target: green_ring_02_lift
     class_labels: [anello_verde, anello, green ring, ring, Green_Ring_02]   # vision model classes first
     station_item: Green_Ring_02
+    push: {above_target: green_ring_02_push_above, start_target: green_ring_02_push_start, end_target: green_ring_02_push_end,
+           lift_target: green_ring_02_push_lift, distance_m: 0.05, description: "50 mm; a requested direction replaces this"}
   orange_screw_03:   # 30x30x90 mm screw; grasp height = mid-height
     dimensions_m: [0.030, 0.030, 0.090]
     # mass_kg: unknown -> shake is refused until a measured mass is added

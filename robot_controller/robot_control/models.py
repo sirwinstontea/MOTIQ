@@ -191,29 +191,73 @@ def _camera_point(v):
     return [float(x) for x in _require_finite(v, "seen_xyz_m")]
 
 
+def _offset_xy(v, name: str):
+    """Optional XY shift in metres, at most 15 cm on each axis."""
+    if v is None:
+        return None
+    if len(v) != 2:
+        raise ValueError(f"{name} needs x, y in metres")
+    out = [float(x) for x in _require_finite(v, name)]
+    if any(abs(x) > 0.15 for x in out):
+        raise ValueError(f"{name} is larger than 15 cm")
+    return out
+
+
 class ObjectParams(Strict):
     object_id: str = Field(pattern=ID_PATTERN)
 
 
 class PickParams(ObjectParams):
     """A pick may name the point the simulated camera measured. The controller then puts the pick targets
-    over that point (taught height, camera XY) and runs the usual IK and safety checks."""
+    over that point (taught height, camera XY) and runs the usual IK and safety checks.
+    approach_offset_xy shifts only the approach, so the arm comes in from that side."""
     seen_xyz_m: Optional[list[float]] = None
+    approach_offset_xy: Optional[list[float]] = None
 
     @field_validator("seen_xyz_m")
     @classmethod
     def _seen_xyz(cls, v):
         return _camera_point(v)
+
+    @field_validator("approach_offset_xy")
+    @classmethod
+    def _approach(cls, v):
+        return _offset_xy(v, "approach_offset_xy")
 
 
 class PushParams(ObjectParams):
-    """A push may name where the camera saw the object. The taught push direction is kept; the path slides there."""
+    """A push may name where the camera saw the object. Without a direction the taught push path slides there.
+    dir_xy / dir_z rebuild the path along the requested direction."""
     seen_xyz_m: Optional[list[float]] = None
+    dir_xy: Optional[list[float]] = None
+    dir_z: Optional[float] = None
 
     @field_validator("seen_xyz_m")
     @classmethod
     def _seen_xyz(cls, v):
         return _camera_point(v)
+
+    @field_validator("dir_xy")
+    @classmethod
+    def _dir_xy(cls, v):
+        if v is None:
+            return None
+        if len(v) != 2:
+            raise ValueError("dir_xy needs x, y")
+        out = [float(x) for x in _require_finite(v, "dir_xy")]
+        if any(abs(x) > 1.5 for x in out):
+            raise ValueError("dir_xy components must be between -1.5 and 1.5")
+        return out
+
+    @field_validator("dir_z")
+    @classmethod
+    def _dir_z(cls, v):
+        if v is None:
+            return None
+        out = float(v)
+        if out != out or abs(out) > 1.5:
+            raise ValueError("dir_z must be a finite number")
+        return out
 
 
 class MoveObjectParams(Strict):
@@ -224,21 +268,37 @@ class MoveObjectParams(Strict):
 class DestinationParams(Strict):
     destination_id: str = Field(pattern=ID_PATTERN)
     seen_xyz_m: Optional[list[float]] = None
+    offset_xy: Optional[list[float]] = None
 
     @field_validator("seen_xyz_m")
     @classmethod
     def _seen_xyz(cls, v):
         return _camera_point(v)
+
+    @field_validator("offset_xy")
+    @classmethod
+    def _offset(cls, v):
+        return _offset_xy(v, "offset_xy")
 
 
 class TargetParams(Strict):
     target_id: str = Field(pattern=ID_PATTERN)
     seen_xyz_m: Optional[list[float]] = None
+    pose_m_rad: Optional[list[float]] = None
 
     @field_validator("seen_xyz_m")
     @classmethod
     def _seen_xyz(cls, v):
         return _camera_point(v)
+
+    @field_validator("pose_m_rad")
+    @classmethod
+    def _pose(cls, v):
+        if v is None:
+            return None
+        if len(v) != 6:
+            raise ValueError("pose_m_rad needs x, y, z and a rotation vector")
+        return [float(x) for x in _require_finite(v, "pose_m_rad")]
 
 
 class ShakeParams(Strict):

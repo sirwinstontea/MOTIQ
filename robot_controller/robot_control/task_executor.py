@@ -420,7 +420,7 @@ class TaskExecutor:
                 if o.mass_kg is not None and o.mass_kg + self.robot_cfg.tool_mass_kg > self.robot_cfg.limits.max_payload_kg:
                     raise RobotControlError(ErrorCode.SAFETY_VETO, f"{a.action_id}: payload exceeds model limit")
                 seen = p.get("seen_xyz_m")
-                if seen and self.c.retarget_pick(p["object_id"], seen) is None:
+                if seen and self.c.retarget_pick(p["object_id"], seen, p.get("approach_offset_xy")) is None:
                     raise RobotControlError(ErrorCode.PRECONDITION_FAILED,
                                             f"{a.action_id}: camera point given but the pick targets are not in the station")
                 elif not seen:
@@ -439,7 +439,7 @@ class TaskExecutor:
                 if not holding:
                     raise RobotControlError(ErrorCode.PRECONDITION_FAILED, f"{a.action_id}: place_object requires a held object")
                 seen = p.get("seen_xyz_m")
-                if seen and self.c.retarget_place(p["destination_id"], seen) is None and self.c.backend_name == "pybullet":
+                if seen and self.c.retarget_place(p["destination_id"], seen, p.get("offset_xy")) is None and self.c.backend_name == "pybullet":
                     raise RobotControlError(ErrorCode.PRECONDITION_FAILED,
                                             f"{a.action_id}: camera point given but the place targets are not in the station")
                 targets += [d.approach_target, d.place_target, d.retreat_target]
@@ -458,15 +458,20 @@ class TaskExecutor:
                     raise RobotControlError(ErrorCode.PRECONDITION_FAILED,
                                             f"{a.action_id}: push_object needs an empty gripper (holding '{holding}')")
                 seen = p.get("seen_xyz_m")
-                if seen and self.c.retarget_push(p["object_id"], seen) is None and self.c.backend_name == "pybullet":
+                if seen and self.c.retarget_push(p["object_id"], seen, p.get("dir_xy"), p.get("dir_z")) is None and self.c.backend_name == "pybullet":
                     raise RobotControlError(ErrorCode.PRECONDITION_FAILED,
                                             f"{a.action_id}: camera point given but the push path is not in the station")
                 targets += [o.push.above_target, o.push.start_target, o.push.end_target, o.push.lift_target]
                 gripper = "closed"
             elif n == ActionName.MOVE_TO_TARGET:
                 sc.target(p["target_id"])
+                pose = p.get("pose_m_rad")
                 seen = p.get("seen_xyz_m")
-                if seen and self.c.retarget_point(p["target_id"], seen) is None and self.c.backend_name == "pybullet":
+                if pose:
+                    if self.c.set_pose(p["target_id"], pose) is None and self.c.backend_name == "pybullet":
+                        raise RobotControlError(ErrorCode.PRECONDITION_FAILED,
+                                                f"{a.action_id}: '{p['target_id']}' is not a pose the arm can aim")
+                elif seen and self.c.retarget_point(p["target_id"], seen) is None and self.c.backend_name == "pybullet":
                     raise RobotControlError(ErrorCode.PRECONDITION_FAILED,
                                             f"{a.action_id}: camera point given but '{p['target_id']}' is not a pose")
                 targets.append(p["target_id"])
@@ -598,7 +603,7 @@ class TaskExecutor:
             self.c.open_gripper()            # make sure fingers are open before approaching
         # simulation: camera point when the bridge measured one, otherwise the station item (None = taught targets)
         seen = p.get("seen_xyz_m")
-        at = self.c.retarget_pick(oid, seen)
+        at = self.c.retarget_pick(oid, seen, p.get("approach_offset_xy"))
         if seen and at is None:
             raise RobotControlError(ErrorCode.PRECONDITION_FAILED,
                                     "camera point given but the pick targets are not in the station")

@@ -105,9 +105,16 @@ export const CELL_DESTINATIONS = [
   ...CELL_OBJECTS.map((id) => `${id}_slot`), // back where that object was picked
 ];
 
-// Objects with a taught push path in robot_controller (config/scene.example.yaml `push:`). The 7 mm green ring has
-// none: the fingers would have to go below the 15 mm workspace floor.
-export const PUSHABLE_OBJECTS = ['blue_bucket_01', 'orange_screw_03', 'white_bucket_lid_04'];
+// Objects with a taught push path in robot_controller (config/scene.example.yaml `push:`). A direction on the
+// skill replaces that path: the camera point is the start, and the arm pushes 5 cm that way.
+export const PUSHABLE_OBJECTS = ['blue_bucket_01', 'green_ring_02', 'orange_screw_03', 'white_bucket_lid_04'];
+
+// Directions a pick, push, wave or put can take. Diagonals stay in the table plane.
+export const MOVE_DIRECTIONS = [
+  'left', 'right', 'forward', 'backward', 'up', 'down',
+  'forward-left', 'forward-right', 'back-left', 'back-right',
+] as const;
+export type MoveDirection = (typeof MOVE_DIRECTIONS)[number];
 
 // What the app's simulator shows for a PUSH step: a rough preview (it has no contact physics, and CLOSE_GRIPPER on
 // nothing would count as a failed grasp there). With the arm bridge connected the step is ONE robot_controller task
@@ -136,6 +143,7 @@ export function realArmProblems(doc: SkillDoc): string[] {
       return void (s.target && PUSHABLE_OBJECTS.includes(s.target)
         ? undefined
         : out.push(`Step ${i + 1}: the arm can push ${PUSHABLE_OBJECTS.join(', ')} (not "${s.target ?? 'nothing'}").`));
+    if (s.action === 'PUT' || s.action === 'WAVE') return;
     if (s.physical_tool === 'ur_down_up' || s.physical_tool === 'ur_go_to_pose') return; // one bridge tool, see runner.ts
     if (s.action === 'TOUCH') return; // bridge touch: camera-guided + force-guarded contact, see runner.ts
     if (s.action === 'VISIT') return; // bridge ur_visit: the arm camera guides the arm over it, see runner.ts
@@ -168,7 +176,7 @@ export function physicalArmProblems(doc: SkillDoc): string[] {
     }
     if (['VISIT', 'TOUCH', 'PUSH'].includes(s.action) || s.physical_tool === 'ur_down_up' || s.physical_tool === 'ur_go_to_pose')
       return;
-    if (['PICK', 'PLACE', 'SHAKE'].includes(s.action))
+    if (['PICK', 'PLACE', 'SHAKE', 'PUT', 'WAVE'].includes(s.action))
       return void out.push(
         `Step ${i + 1}: ${s.action.toLowerCase()} runs in the simulation only (the real arm has no gripper). ` +
           'On the real arm: locate, touch, push, small steps and joint moves.',
@@ -635,7 +643,111 @@ const screwInBucket: SkillDoc = (() => {
   return doc;
 })();
 
+// One skill per action. The card (and a voice command) picks the object and the direction, so the same skill
+// works for every object the camera knows, in every direction.
+const directed = (
+  id: string,
+  name: string,
+  action: SkillStep['action'],
+  iconName: Icon,
+  description: string,
+  calls: PrimitiveCall[],
+): SkillDoc => {
+  const doc = makeSkill({
+    id,
+    name,
+    description,
+    device: 'arm',
+    icon: iconName,
+    builtin: true,
+    objects: armObjects,
+    goal: description,
+    success: ['The camera found the object.', 'The arm finished the move and is home.'],
+    steps: [
+      {
+        id: 'step_001',
+        action,
+        target: 'orange_screw_03',
+        description,
+        parameters: { direction: 'forward' },
+        failure_policy: 'REPORT_FAILURE',
+        primitive_sequence: calls,
+      },
+      seq('step_002', 'Back home.', [{ primitive: 'HOME' }]),
+    ],
+  });
+  doc.app = { ...doc.app, chooses: 'object-direction' };
+  return doc;
+};
+
+const pickAny = directed(
+  'arm_pick_any',
+  'Pick an object',
+  'PICK',
+  'hand-left-outline',
+  'The camera finds whichever object you choose. The arm comes in from the direction you choose (from above for up and down), picks it up and goes home.',
+  [
+    { primitive: 'OPEN_GRIPPER' },
+    { primitive: 'MOVE_ABOVE', parameters: { target: 'orange_screw_03', height_m: 0.15 } },
+    { primitive: 'MOVE_FORWARD', parameters: { distance_m: 0.05, speed_mps: 0.05 } },
+    { primitive: 'MOVE_DOWN', parameters: { distance_m: 0.08, speed_mps: 0.05 } },
+    { primitive: 'CLOSE_GRIPPER', parameters: { force_pct: 70 } },
+    { primitive: 'MOVE_UP', parameters: { distance_m: 0.1 } },
+  ],
+);
+
+const pushAny = directed(
+  'arm_push_any',
+  'Push an object',
+  'PUSH',
+  'arrow-forward-circle-outline',
+  'The camera finds whichever object you choose. The arm pushes it 5 cm in the direction you choose: left, right, forward, back, up, down, or a diagonal. Then it goes home.',
+  [
+    { primitive: 'MOVE_ABOVE', parameters: { target: 'orange_screw_03', height_m: 0.15 } },
+    { primitive: 'MOVE_DOWN', parameters: { distance_m: 0.05, speed_mps: 0.05 } },
+    { primitive: 'MOVE_FORWARD', parameters: { distance_m: 0.05, speed_mps: 0.05 } },
+    { primitive: 'MOVE_UP', parameters: { distance_m: 0.05 } },
+  ],
+);
+
+const waveAny = directed(
+  'arm_wave_any',
+  'Wave at an object',
+  'WAVE',
+  'hand-right-outline',
+  'The camera finds whichever object you choose. The arm stays above it and waves twice in the direction you choose, then goes home. It does not pick the object up.',
+  [
+    { primitive: 'MOVE_ABOVE', parameters: { target: 'orange_screw_03', height_m: 0.2 } },
+    { primitive: 'MOVE_FORWARD', parameters: { distance_m: 0.06, speed_mps: 0.08 } },
+    { primitive: 'MOVE_BACKWARD', parameters: { distance_m: 0.06, speed_mps: 0.08 } },
+    { primitive: 'MOVE_FORWARD', parameters: { distance_m: 0.06, speed_mps: 0.08 } },
+  ],
+);
+
+const putAny = directed(
+  'arm_put_any',
+  'Put an object down',
+  'PUT',
+  'cube-outline',
+  'The camera finds whichever object you choose. The arm picks it up and sets it down 8 cm in the direction you choose (for up and down it sets it back where it was, after lifting it clear), then goes home.',
+  [
+    { primitive: 'OPEN_GRIPPER' },
+    { primitive: 'MOVE_ABOVE', parameters: { target: 'orange_screw_03', height_m: 0.15 } },
+    { primitive: 'MOVE_DOWN', parameters: { distance_m: 0.08, speed_mps: 0.05 } },
+    { primitive: 'CLOSE_GRIPPER', parameters: { force_pct: 70 } },
+    { primitive: 'MOVE_UP', parameters: { distance_m: 0.1 } },
+    { primitive: 'MOVE_FORWARD', parameters: { distance_m: 0.08, speed_mps: 0.08 } },
+    { primitive: 'MOVE_DOWN', parameters: { distance_m: 0.08, speed_mps: 0.05 } },
+    { primitive: 'OPEN_GRIPPER' },
+    { primitive: 'MOVE_UP', parameters: { distance_m: 0.08 } },
+  ],
+);
+
 export const builtinSkills: SkillDoc[] = [
+  pickAny,
+  pushAny,
+  waveAny,
+  putAny,
   overview,
   ...CELL_OBJECTS.map(locate),
   ...CELL_OBJECTS.map(touch),

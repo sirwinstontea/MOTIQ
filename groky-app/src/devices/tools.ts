@@ -63,12 +63,17 @@ const fromPrimitives = (list: Primitive[], device: DeviceId): Tool[] =>
 // High-level tasks run by robot_controller. The real arm only moves between
 // taught positions. Small step moves (move_up/down/..., move_joint, rotate_yaw) go to the physical arm via ur_jog.
 export const ARM_TASK_TOOLS = new Set([
-  'pick_and_place', 'pick', 'place', 'shake', 'find', 'scan', 'check_placed', 'overview', 'push',
+  'pick_and_place', 'pick', 'place', 'put', 'wave', 'shake', 'find', 'scan', 'check_placed', 'overview', 'push',
   'touch', 'touch_teach_start', 'touch_teach_save',
 ]);
 const objectParam = {
   type: 'string',
   description: 'object name ("orange screw", "blue bucket", "green ring", "white bucket lid") or the number the vision server shows on it',
+};
+const directionParam = {
+  type: 'string',
+  description:
+    'which way, on the object: left, right, forward, backward, up, down, forward-left, forward-right, back-left, back-right. Omit it for the usual move.',
 };
 const destParam = {
   type: 'string',
@@ -91,8 +96,21 @@ const armTools: Tool[] = [
   },
   {
     name: 'pick',
-    description: 'Find the object with the camera and pick it up (verifies the grip).',
-    parameters: params({ object: objectParam }, ['object']),
+    description:
+      'Find the object with the camera and pick it up (verifies the grip). direction makes the arm approach from that side. Works for any of the four objects.',
+    parameters: params({ object: objectParam, direction: directionParam }, ['object']),
+  },
+  {
+    name: 'put',
+    description:
+      'Find the object with the camera, pick it up and set it down 8 cm in direction (left, right, forward, backward, or a diagonal). Up and down pick it and set it back where the camera saw it. Works for any of the four objects.',
+    parameters: params({ object: objectParam, direction: directionParam }, ['object']),
+  },
+  {
+    name: 'wave',
+    description:
+      'Find the object with the camera and wave above it twice in direction. Does not pick it up. Works for any of the four objects.',
+    parameters: params({ object: objectParam, direction: directionParam }, ['object', 'direction']),
   },
   {
     name: 'place',
@@ -136,8 +154,8 @@ const armTools: Tool[] = [
   {
     name: 'push',
     description:
-      'Push an object about 5 cm (blue bucket, orange screw or white lid; the ring is too flat). Real arm: the camera finds it, the arm comes down beside it until it feels the table, pushes, lifts and goes back. Needs the touch offset taught once.',
-    parameters: params({ object: objectParam }, ['object']),
+      'Push an object about 5 cm in direction (left, right, forward, backward, up, down, or a diagonal). The camera finds it first. Works for any of the four objects, including the green ring. Real arm: comes down beside it until it feels the table, pushes, lifts and goes back. Needs the touch offset taught once.',
+    parameters: params({ object: objectParam, direction: directionParam }, ['object']),
   },
   {
     name: 'touch_teach_start',

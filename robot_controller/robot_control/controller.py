@@ -132,22 +132,31 @@ class RobotController(ABC):
     @abstractmethod
     def target_exists(self, target_id: str) -> bool: ...
 
-    def retarget_pick(self, object_id: str, xyz_m: Optional[list[float]] = None) -> Optional[list[float]]:
+    def retarget_pick(self, object_id: str, xyz_m: Optional[list[float]] = None,
+                      approach_offset_xy: Optional[list[float]] = None) -> Optional[list[float]]:
         """Simulation only: move the object's approach/grasp/lift targets over where the object is and return that
         point (m, base frame). `xyz_m` is a point the camera measured (the visible surface). Without it, a PyBullet
-        backend reads the station item. Default (mock / real hardware): no-op, None, so picks keep the taught targets."""
+        backend reads the station item. `approach_offset_xy` shifts only the approach, so the arm comes in from that
+        side. Default (mock / real hardware): no-op, None, so picks keep the taught targets."""
         return None
 
     def retarget_point(self, target_id: str, xyz_m: list[float]) -> Optional[list[float]]:
         """Move one target's XY onto a camera point. Height stays taught. Default: no-op."""
         return None
 
-    def retarget_push(self, object_id: str, xyz_m: list[float]) -> Optional[list[float]]:
-        """Slide the push path so it meets the object where the camera saw it. Default: no-op."""
+    def retarget_push(self, object_id: str, xyz_m: list[float],
+                      dir_xy: Optional[list[float]] = None, dir_z: Optional[float] = None) -> Optional[list[float]]:
+        """Slide the push path so it meets the object where the camera saw it.
+        `dir_xy` / `dir_z` rebuild the path along that direction instead of the taught one. Default: no-op."""
         return None
 
-    def retarget_place(self, destination_id: str, xyz_m: list[float]) -> Optional[list[float]]:
-        """Move a place onto the container the camera saw. Default: no-op."""
+    def retarget_place(self, destination_id: str, xyz_m: list[float],
+                       offset_xy: Optional[list[float]] = None) -> Optional[list[float]]:
+        """Move a place onto the container the camera saw. `offset_xy` shifts the drop. Default: no-op."""
+        return None
+
+    def set_pose(self, target_id: str, pose: list[float]) -> Optional[list[float]]:
+        """Overwrite one named pose (m, rotation vector) for the next move. Default: no-op."""
         return None
 
     @abstractmethod

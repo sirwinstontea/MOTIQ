@@ -29,6 +29,9 @@ The app (EXPO_PUBLIC_ARM_URL) speaks the "bridge" protocol:
     POST /tools/touch_teach_save      -> save the touching point's offset (operator jogged it over the object)
     POST /tools/save_pose {"name"}    -> remember the arm's joint angles under a name (no motion;
                                          computer-vision/data/calibration/saved_poses.json)
+    POST /sim/objects {"text": "a small red cube on the right"}
+                          -> SIM only. Grok turns the sentence into a box or cylinder on the PyBullet table.
+                             The arm camera copies it. It is not a grasp target until it is added to the scene file.
     POST /tools/go_to_pose {"name"}   -> back to a saved pose: straight up to its height first (<= 10 cm steps), then
                                          one joint at a time (<= 30 deg steps, wrists first); stops below 25 cm; a pose saved on the other arm (real /
                                          sim) is skipped, never used. /tools/stop stops it.
@@ -773,6 +776,35 @@ class PhysicalArm:
             self.lock.release()
 
 
+def _add_sim_object(controller_http, controller: str, body: dict) -> tuple[int, dict]:
+    """Grok reads `text` when the body has no shape yet, then the controller spawns the primitive."""
+    spec = dict(body)
+    if not spec.get("shape"):
+        text = str(spec.get("text") or "").strip()
+        if not text:
+            return 400, {"ok": False, "error": 'say what to add, for example "a small red cube on the right"'}
+        from .sim.describe_object import describe
+        try:
+            spec = describe(text)
+        except ValueError as exc:
+            return 502, {"ok": False, "error": str(exc)}
+    try:
+        r = controller_http.post(f"{controller}/sim/objects", json=spec, timeout=10.0)
+        data = r.json()
+    except Exception as exc:  # noqa: BLE001
+        return 502, {"ok": False, "error": f"simulation did not accept the object ({exc.__class__.__name__})"}
+    if not isinstance(data, dict):
+        return 502, {"ok": False, "error": "bad reply from the simulation"}
+    if r.status_code >= 400 or data.get("ok") is False:
+        detail = data.get("detail") or data.get("error") or "the simulation refused that object"
+        if isinstance(detail, list):
+            detail = "; ".join(str(item.get("msg", item)) for item in detail)
+        return r.status_code, {"ok": False, "error": str(detail)}
+    if spec.get("color") and isinstance(data.get("object"), dict):
+        data["object"]["color"] = spec["color"]
+    return r.status_code, data
+
+
 class Bridge:
     def __init__(self, controller: str, vision: str, scene_path: Path, vision_file: Path,
                  task_timeout_s: float = 180.0, min_conf: float = 0.6, sim: bool = False, sim_arm: str = "UR5e"):
@@ -1401,8 +1433,67 @@ class Bridge:
         params: dict = {"object_id": oid}
         if self.sim_vision:
             params["seen_xyz_m"] = self._camera_xyz(oid)
+        direction = (a or {}).get("direction")
+        if direction:
+            dx, dy, dz = self._direction(direction)
+            params["dir_xy"] = [dx, dy]
+            params["dir_z"] = dz
+            how = str(direction).replace("_", " ").replace("-", " ")
         return self.run_task([("identify_object", {"object_id": oid}), ("push_object", params)],
                              f"pushed the {oid.replace('_', ' ')} {how}")
+
+    def put(self, oid: str, direction: Any = None) -> dict:
+        """Pick the object where the camera sees it and set it down 8 cm in that direction."""
+        name = oid.replace("_", " ")
+        way = str(direction or "forward")
+        self.ensure_visible(oid)
+        dx, dy, dz = self._direction(way)
+        n = math.hypot(dx, dy)
+        offset = [0.0, 0.0] if n < 1e-6 or abs(dz) >= 0.7 else [round(dx / n * 0.08, 4), round(dy / n * 0.08, 4)]
+        dest = f"{oid}_slot"
+        if dest not in self.destinations:
+            raise Refused(f"the {name} has no spot to set it down on")
+        xyz = (self.seen.get(oid) or {}).get("xyz_base_m")
+        place: dict = {"destination_id": dest}
+        if xyz:
+            place["seen_xyz_m"] = [float(v) for v in xyz]
+        if offset != [0.0, 0.0]:
+            place["offset_xy"] = offset
+        return self.run_task(
+            [("identify_object", {"object_id": oid}),
+             ("pick_object", self._pick_parameters(oid, way)),
+             ("place_object", place),
+             ("perform_motion", {"motion_id": "go_home"})],
+            f"put the {name} {way.replace('_', ' ').replace('-', ' ')}")
+
+    def wave(self, oid: str, direction: Any = None) -> dict:
+        """Look at the object, then wave above it along that direction and go home. The gripper stays open."""
+        name = oid.replace("_", " ")
+        way = str(direction or "left")
+        targets = self.scene.get("targets") or {}
+        if "free_a" not in targets or "free_b" not in targets:
+            raise Refused("this cell has no spare pose for a wave")
+        xyz = self._camera_xyz(oid) if self.sim_vision else None
+        if not xyz:
+            raise Refused(f"the camera has no 3D point for the {name}")
+        dx, dy, dz = self._direction(way)
+        n = math.hypot(dx, dy)
+        hx, hy = (0.0, 0.0) if n < 1e-6 else (dx / n * 0.06, dy / n * 0.06)
+        hover = 0.30
+        out_z = hover + (0.06 if dz > 0.5 else -0.08 if dz < -0.5 else 0.0)
+        out_z = max(0.16, min(0.42, out_z))
+        rot = [3.14159, 0.0, 0.0]
+
+        def at(target_id: str, x: float, y: float, z: float) -> dict:
+            return {"target_id": target_id, "pose_m_rad": [round(x, 4), round(y, 4), round(z, 4), *rot]}
+
+        home = [xyz[0], xyz[1], hover]
+        out = [xyz[0] + hx, xyz[1] + hy, out_z]
+        steps = [("move_to_target", at("free_a", *home)), ("move_to_target", at("free_b", *out)),
+                 ("move_to_target", at("free_a", *home)), ("move_to_target", at("free_b", *out)),
+                 ("move_to_target", at("free_a", *home)),
+                 ("perform_motion", {"motion_id": "go_home"})]
+        return self.run_task(steps, f"waved {way.replace('_', ' ').replace('-', ' ')} at the {name}")
 
     def _can_jog(self) -> bool:
         """Small XY steps are possible (UR5e on URSim, or the real UR). Other simulated arms only do named moves."""
@@ -1476,15 +1567,41 @@ class Bridge:
             params["seen_xyz_m"] = self._camera_xyz(oid)
         return params
 
-    def _pick_parameters(self, oid: str) -> dict:
-        """Pick args. In simulated-camera mode the grasp goes to the measured point, not the taught spot."""
+    def _direction(self, name: Any) -> tuple[float, float, float]:
+        """Base-frame direction. Left is +Y, forward is +X, up is +Z. Diagonals are in the table plane."""
+        key = str(name or "forward").strip().lower().replace("-", "_").replace(" ", "_")
+        aliases = {"back": "backward", "backwards": "backward", "forwards": "forward",
+                   "forwardleft": "forward_left", "forwardright": "forward_right",
+                   "backleft": "back_left", "backright": "back_right", "diagonal": "forward_left"}
+        key = aliases.get(key, key)
+        table = {
+            "left": (0.0, 1.0, 0.0), "right": (0.0, -1.0, 0.0),
+            "forward": (1.0, 0.0, 0.0), "backward": (-1.0, 0.0, 0.0),
+            "up": (0.0, 0.0, 1.0), "down": (0.0, 0.0, -1.0),
+            "forward_left": (0.7071, 0.7071, 0.0), "forward_right": (0.7071, -0.7071, 0.0),
+            "back_left": (-0.7071, 0.7071, 0.0), "back_right": (-0.7071, -0.7071, 0.0),
+        }
+        if key not in table:
+            raise Refused("unknown direction. Use left, right, forward, backward, up, down, "
+                          "forward-left, forward-right, back-left or back-right.")
+        return table[key]
+
+    def _pick_parameters(self, oid: str, direction: Any = None) -> dict:
+        """Pick args. In simulated-camera mode the grasp goes to the measured point, not the taught spot.
+        A horizontal direction offsets the approach so the arm comes in from that side."""
         if not self.sim_vision:
-            return {"object_id": oid}
-        xyz = (self.seen.get(oid) or {}).get("xyz_base_m")
-        if not xyz:
-            raise Refused(f"the simulated camera has no 3D point for the {oid.replace('_', ' ')}. "
-                          "ONNX and YOLO-World need it in view, with depth, while the arm is still.")
-        return {"object_id": oid, "seen_xyz_m": [float(v) for v in xyz]}
+            params: dict = {"object_id": oid}
+        else:
+            xyz = (self.seen.get(oid) or {}).get("xyz_base_m")
+            if not xyz:
+                raise Refused(f"the simulated camera has no 3D point for the {oid.replace('_', ' ')}. "
+                              "ONNX and YOLO-World need it in view, with depth, while the arm is still.")
+            params = {"object_id": oid, "seen_xyz_m": [float(v) for v in xyz]}
+        if direction:
+            dx, dy, dz = self._direction(direction)
+            if abs(dz) < 0.7:
+                params["approach_offset_xy"] = [round(dx * 0.08, 4), round(dy * 0.08, 4)]
+        return params
 
     def ensure_visible(self, oid: str) -> Optional[dict]:
         """sync_vision for a pick, but with the camera on the arm: if it's not in view, go look for it first."""
@@ -1658,8 +1775,13 @@ class Bridge:
             if held:
                 return held
             self.ensure_visible(oid)
-            return self.run_task([("identify_object", {"object_id": oid}), ("pick_object", self._pick_parameters(oid))],
+            return self.run_task([("identify_object", {"object_id": oid}),
+                                  ("pick_object", self._pick_parameters(oid, a.get("direction")))],
                                  f"picked up the {oid.replace('_', ' ')}")
+        if name in ("put", "put_object"):
+            return self.put(self.resolve_object(a.get("object") or a.get("target")), a.get("direction"))
+        if name in ("wave", "wave_at"):
+            return self.wave(self.resolve_object(a.get("object") or a.get("target")), a.get("direction"))
         if name in ("place", "place_object"):
             dest = self.resolve_destination(a.get("destination"))
             return self.run_task([("place_object", self._place_parameters(dest))],
@@ -1781,7 +1903,8 @@ class Bridge:
         controller, which only drives the simulation here (and the real arm has no gripper)."""
         if not self.real_arm:
             raise Refused("no physical arm in this stack (REAL_ARM=0, or the simulated arm isn't the UR5e)")
-        if name in ("pick", "pick_object", "place", "place_object", "pick_and_place", "shake", "shake_object", "home",
+        if name in ("pick", "pick_object", "place", "place_object", "pick_and_place", "put", "put_object",
+                    "wave", "wave_at", "shake", "shake_object", "home",
                     "move_above", "open_gripper", "release", "scan", "look_around", "check_placed"):
             raise Refused(f"'{name}' runs in PyBullet only: the real arm has no gripper and the controller drives the "
                           "simulation. On the real arm: locate, touch, push, small steps and joint moves.")
@@ -1963,6 +2086,18 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
     def health():
         h = bridge.health()
         return JSONResponse(h, status_code=200 if h["ok"] else 503)
+
+    @app.post("/sim/objects")
+    async def add_sim_object(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = None
+        if not isinstance(body, dict):
+            return JSONResponse({"ok": False, "error": "body must be a JSON object"}, status_code=400)
+        from starlette.concurrency import run_in_threadpool
+        code, res = await run_in_threadpool(_add_sim_object, bridge.http, bridge.controller, body)
+        return JSONResponse(res, status_code=code)
 
     @app.get("/camera.jpg")
     def camera(raw: bool = False):

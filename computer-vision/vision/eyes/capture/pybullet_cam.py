@@ -150,12 +150,36 @@ class PyBulletCameraReader:
         if isinstance(flange, list) and len(flange) == 6:
             self._flange = pose_to_T(flange)
         self.flange_moving = bool(state.get("moving"))
+        objects = state.get("objects") or {}
+        for name, obj in objects.items():
+            if name in self._bodies or not isinstance(obj, dict):
+                continue
+            if obj.get("shape") not in ("box", "cylinder"):
+                continue
+            try:
+                self._bodies[name] = self._spawn_extra(obj)
+            except Exception:  # noqa: BLE001 - a bad extra must not stop the camera
+                continue
         for name, body in self._bodies.items():
-            obj = (state.get("objects") or {}).get(name) or {}
+            obj = objects.get(name) or {}
             xyz, quat = obj.get("xyz"), obj.get("quat")
             if not xyz or not quat:
                 continue
             self._p.resetBasePositionAndOrientation(body, list(xyz), list(quat), physicsClientId=self.client)
+
+    def _spawn_extra(self, obj: dict) -> int:
+        """A box or cylinder added while the cell is running. The controller owns the collision."""
+        p, cid = self._p, self.client
+        size = obj.get("size") or [0.04, 0.04, 0.04]
+        sx, sy, sz = (float(size[0]), float(size[1]), float(size[2]))
+        rgba = list(obj.get("rgba") or [0.9, 0.15, 0.12, 1])
+        if obj.get("shape") == "cylinder":
+            vis = p.createVisualShape(
+                p.GEOM_CYLINDER, radius=max(sx, sy) / 2, length=sz, rgbaColor=rgba, physicsClientId=cid)
+        else:
+            vis = p.createVisualShape(
+                p.GEOM_BOX, halfExtents=[sx / 2, sy / 2, sz / 2], rgbaColor=rgba, physicsClientId=cid)
+        return p.createMultiBody(baseMass=0, baseVisualShapeIndex=vis, basePosition=[0, 0, 0], physicsClientId=cid)
 
     def _grab(self) -> tuple[np.ndarray, np.ndarray] | None:
         p = self._p

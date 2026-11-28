@@ -162,7 +162,7 @@ class PyBulletSimController(RobotController):
                     extra.add(other)
         return extra
 
-    def retarget_pick(self, object_id, xyz_m=None):
+    def retarget_pick(self, object_id, xyz_m=None, approach_offset_xy=None):
         self._require()
         obj = self.scene.objects.get(object_id)
         if obj is None:
@@ -172,12 +172,19 @@ class PyBulletSimController(RobotController):
             if grasp is None or grasp.pose_m_rad is None:
                 return None
             camera = [float(v) for v in xyz_m]
+            ox = oy = 0.0
+            if approach_offset_xy and len(approach_offset_xy) >= 2:
+                ox, oy = float(approach_offset_xy[0]), float(approach_offset_xy[1])
             wrote = False
             for tid in (obj.approach_target, obj.grasp_target, obj.lift_target):
                 cfg = self.scene.targets.get(tid)
                 if cfg is None or cfg.pose_m_rad is None or tid not in self._targets:
                     continue
-                self._targets[tid] = pose_at_camera_xy(cfg.pose_m_rad, camera)
+                pose = pose_at_camera_xy(cfg.pose_m_rad, camera)
+                if tid == obj.approach_target:
+                    pose[0] += ox
+                    pose[1] += oy
+                self._targets[tid] = pose
                 self._retargeted.add(tid)
                 wrote = True
             return [round(v, 4) for v in camera] if wrote else None
@@ -222,8 +229,21 @@ class PyBulletSimController(RobotController):
         self._retargeted.add(target_id)
         return [round(float(v), 4) for v in xyz_m]
 
-    def retarget_push(self, object_id, xyz_m):
-        """Slide the taught push path so it starts beside where the camera saw the object."""
+    def _write_pose(self, target_id, pose) -> bool:
+        if target_id not in self._targets or target_id not in self.scene.targets:
+            return False
+        self._targets[target_id] = [float(v) for v in pose]
+        self._retargeted.add(target_id)
+        return True
+
+    def set_pose(self, target_id, pose):
+        self._require()
+        if pose is None or len(pose) < 6 or not self._write_pose(target_id, pose[:6]):
+            return None
+        return self._targets[target_id]
+
+    def retarget_push(self, object_id, xyz_m, dir_xy=None, dir_z=None):
+        """Slide the taught push path onto the camera point, or rebuild it along a requested direction."""
         self._require()
         obj = self.scene.objects.get(object_id)
         if obj is None or obj.push is None:
@@ -232,11 +252,39 @@ class PyBulletSimController(RobotController):
         if grasp is None or grasp.pose_m_rad is None:
             return None
         push = obj.push
-        return self._shift_targets(
-            [push.above_target, push.start_target, push.end_target, push.lift_target],
-            xyz_m, grasp.pose_m_rad[:2])
+        if dir_xy is None and dir_z is None:
+            return self._shift_targets(
+                [push.above_target, push.start_target, push.end_target, push.lift_target],
+                xyz_m, grasp.pose_m_rad[:2])
+        ux = float(dir_xy[0]) if dir_xy else 0.0
+        uy = float(dir_xy[1]) if dir_xy else 0.0
+        uz = float(dir_z or 0.0)
+        n = math.hypot(ux, uy)
+        cx, cy = float(xyz_m[0]), float(xyz_m[1])
+        rot = list(grasp.pose_m_rad[3:])
+        dims = obj.dimensions_m
+        if n < 0.2 and abs(uz) > 0.5:
+            start = [cx, cy, 0.12, *rot]
+            end = [cx, cy, 0.18 if uz > 0 else 0.045, *rot]
+        else:
+            if n < 1e-6:
+                ux, uy = 1.0, 0.0
+            else:
+                ux, uy = ux / n, uy / n
+            gap = max(dims[0], dims[1]) / 2 + 0.025
+            z_side = max(0.04, min(0.08, float(dims[2]) * 0.5))
+            start = [cx - ux * gap, cy - uy * gap, z_side, *rot]
+            end = [start[0] + ux * 0.05, start[1] + uy * 0.05, z_side, *rot]
+        above = [start[0], start[1], 0.25, *rot]
+        lift = [end[0], end[1], 0.25, *rot]
+        wrote = all(self._write_pose(tid, pose) for tid, pose in (
+            (push.above_target, above), (push.start_target, start),
+            (push.end_target, end), (push.lift_target, lift)))
+        if not wrote:
+            return None
+        return [round(cx, 4), round(cy, 4), round(float(xyz_m[2]), 4)]
 
-    def retarget_place(self, destination_id, xyz_m):
+    def retarget_place(self, destination_id, xyz_m, offset_xy=None):
         """Drop where the camera saw the container, at the taught height above it."""
         self._require()
         dest = self.scene.destinations.get(destination_id)
@@ -245,9 +293,13 @@ class PyBulletSimController(RobotController):
         place = self.scene.targets.get(dest.place_target)
         if place is None or place.pose_m_rad is None:
             return None
+        point = [float(v) for v in xyz_m]
+        if offset_xy and len(offset_xy) >= 2:
+            point[0] += float(offset_xy[0])
+            point[1] += float(offset_xy[1])
         return self._shift_targets(
             [dest.approach_target, dest.place_target, dest.retreat_target],
-            xyz_m, place.pose_m_rad[:2])
+            point, place.pose_m_rad[:2])
 
     def plan_segment(self, target_id, motion: MotionType, start_joints=None):
         self._require()

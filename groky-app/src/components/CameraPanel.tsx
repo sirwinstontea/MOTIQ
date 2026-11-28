@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
@@ -68,6 +68,8 @@ const CameraPanel = forwardRef<CameraHandle, Props>(function CameraPanel(
   // Vision state
   const [models, setModels] = useState<ModelStatus | null>(null);
   const [grokBusy, setGrokBusy] = useState<string | null>(null);
+  const [addText, setAddText] = useState('');
+  const [addBusy, setAddBusy] = useState(false);
   const [grokResult, setGrokResult] = useState<{ title: string; text: string; tone?: 'neutral' | 'ok' | 'warn' | 'bad' } | null>(null);
 
   // Overlay bounding box su Tablet / webcam locale
@@ -204,6 +206,43 @@ const CameraPanel = forwardRef<CameraHandle, Props>(function CameraPanel(
 
   const handleReset = () => {
     runGrokAction(`/grok/reset?source=${activeSource}`, 'Reset', () => 'Cleared the names Grok taught this camera. The live detector is back to its usual list.');
+  };
+
+  const addToSim = async () => {
+    const text = addText.trim();
+    if (!text || addBusy) return;
+    if (!env.armUrl) {
+      setGrokResult({ title: 'Add to sim', text: 'The arm bridge is not configured.', tone: 'bad' });
+      return;
+    }
+    setAddBusy(true);
+    setGrokResult(null);
+    try {
+      const r = await fetch(`${env.armUrl}/sim/objects`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(env.bridgeKey ? { 'X-Bridge-Key': env.bridgeKey } : {}),
+        },
+        body: JSON.stringify({ text }),
+      });
+      const data = await r.json();
+      if (!r.ok || data.ok === false) {
+        setGrokResult({ title: 'Add to sim', text: data.error || 'The simulation refused that object.', tone: 'bad' });
+      } else {
+        const obj = data.object || {};
+        setGrokResult({
+          title: 'Add to sim',
+          text: `Added ${obj.name || 'the object'}${obj.color ? ` (${obj.color})` : ''} on the table. It is a simple shape, so the arm cannot grasp it yet.`,
+          tone: 'ok',
+        });
+        setAddText('');
+      }
+    } catch (e: any) {
+      setGrokResult({ title: 'Add to sim', text: `Could not reach the simulation: ${e.message}`, tone: 'bad' });
+    } finally {
+      setAddBusy(false);
+    }
   };
 
   // microphone alongside a url camera: browser MediaRecorder, or expo-audio on a phone / tablet
@@ -431,6 +470,30 @@ const CameraPanel = forwardRef<CameraHandle, Props>(function CameraPanel(
                 label={tabletOverlay ? 'Disattiva Bounding Box Live' : 'Attiva Bounding Box Live'}
                 onPress={() => setTabletOverlay(!tabletOverlay)}
               />
+            </View>
+          )}
+
+          {cam.label === 'Sim camera' && (
+            <View style={s.grokSection}>
+              <View style={s.grokHeader}>
+                <Ionicons name="cube-outline" size={14} color={c.accent} />
+                <Text style={s.grokTitle}>Add an object</Text>
+              </View>
+              <Text style={s.grokHint}>
+                Describe it in a sentence. Grok puts a box or a cylinder on the table, and this camera shows it.
+              </Text>
+              <View style={s.addRow}>
+                <TextInput
+                  value={addText}
+                  onChangeText={setAddText}
+                  placeholder="a small red cube on the right"
+                  placeholderTextColor={c.faint}
+                  style={s.addInput}
+                  editable={!addBusy}
+                  onSubmitEditing={addToSim}
+                />
+                <Button size="sm" label="Add" loading={addBusy} onPress={addToSim} />
+              </View>
             </View>
           )}
 
@@ -781,6 +844,17 @@ const makeStyles = (c: Colors) =>
     grokHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     grokTitle: { ...type.caption, fontSize: 12, fontWeight: '600', color: c.text },
     grokHint: { ...type.caption, fontSize: 11, color: c.dim, lineHeight: 15 },
+    addRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+    addInput: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: c.lineStrong,
+      borderRadius: radius.md,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      color: c.text,
+      fontSize: 13,
+    },
     grokActions: { flexDirection: 'row', gap: 8, alignItems: 'center' },
     resultBox: {
       backgroundColor: c.panelHi,

@@ -20,10 +20,12 @@ import { digitalTwin, digitalTwinReady, TwinState } from '../lib/digitalTwin';
 import type { Run, Skills as SkillsApi } from '../hooks/useSkills';
 import type { RunTarget } from '../skills/runner';
 import {
+  CELL_OBJECTS,
   deviceOf,
   exportSkill,
   icon,
   isLookStep,
+  MOVE_DIRECTIONS,
   newSkill,
   newSkillId,
   primLabel,
@@ -241,6 +243,9 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
   const { status, ready } = useDevices();
   const [open, setOpen] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const chooses = skill.app?.chooses === 'object-direction';
+  const [object, setObject] = useState(skill.steps.find((st) => st.target)?.target ?? CELL_OBJECTS[0]);
+  const [direction, setDirection] = useState(String(skill.steps[0]?.parameters?.direction ?? 'forward'));
   const id = skill.skill.id;
   const device = deviceOf(skill);
   const builtin = !!skill.app?.builtin;
@@ -254,7 +259,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
 
   const start = (where: RunTarget) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    skills.start(id, 'tap', where);
+    skills.start(id, 'tap', where, chooses ? { object, direction } : undefined);
   };
 
   // only skills someone made or recorded can be deleted; built-ins are part of the app
@@ -367,6 +372,32 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
           />
         )}
       </View>
+
+      {chooses && (
+        <View style={s.choices}>
+          <View style={s.choiceRow}>
+            {CELL_OBJECTS.map((oid) => {
+              const label = skill.environment.objects.find((o) => o.id === oid)?.name ?? oid.replace(/_/g, ' ');
+              const on = object === oid;
+              return (
+                <Pressable key={oid} onPress={() => setObject(oid)} style={[s.chip, on && s.chipOn]}>
+                  <Text style={[s.chipText, on && s.chipTextOn]}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={s.choiceRow}>
+            {MOVE_DIRECTIONS.map((d) => {
+              const on = direction === d;
+              return (
+                <Pressable key={d} onPress={() => setDirection(d)} style={[s.chip, on && s.chipOn]}>
+                  <Text style={[s.chipText, on && s.chipTextOn]}>{d}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
 
       {active && (
         <View style={s.progress}>
@@ -567,6 +598,12 @@ const makeStyles = (c: Colors) =>
     half: { width: '48%', flexGrow: 1 },
     card: { backgroundColor: c.panel, borderRadius: radius.lg, padding: 20, gap: 12 },
     cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    choices: { gap: 6, marginTop: 10 },
+    choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: c.panelHi },
+    chipOn: { backgroundColor: c.accentSoft },
+    chipText: { fontFamily: fonts.medium, fontSize: 12, color: c.dim },
+    chipTextOn: { color: c.accent },
     name: { ...type.cardTitle, color: c.text },
     meta: { ...type.caption, color: c.faint, marginTop: 2 },
     desc: { ...type.body, color: c.dim },

@@ -27,13 +27,49 @@ export type RunTarget = 'sim' | 'real' | 'robot';
 
 type Callbacks = { progress: (p: Progress) => void; result: (i: number, r: StepResult) => void };
 
-export async function runSkill(doc: SkillDoc, token: Token, on: Callbacks, target?: RunTarget) {
-  if (target !== 'robot') return runSkillOn(doc, token, on, target);
-  const problems = physicalArmProblems(doc);
+export type SkillChoice = { object?: string; direction?: string };
+
+const AXIS: Record<string, string> = {
+  left: 'MOVE_LEFT',
+  right: 'MOVE_RIGHT',
+  forward: 'MOVE_FORWARD',
+  backward: 'MOVE_BACKWARD',
+  up: 'MOVE_UP',
+  down: 'MOVE_DOWN',
+  'forward-left': 'MOVE_FORWARD',
+  'forward-right': 'MOVE_FORWARD',
+  'back-left': 'MOVE_BACKWARD',
+  'back-right': 'MOVE_BACKWARD',
+};
+
+// The built-in pick / push / wave / put skills keep a default object in the file. A run replaces it.
+function applyChoice(doc: SkillDoc, choice?: SkillChoice): SkillDoc {
+  if (!choice?.object && !choice?.direction) return doc;
+  const move = choice.direction ? AXIS[choice.direction] : undefined;
+  return {
+    ...doc,
+    steps: doc.steps.map((s) => ({
+      ...s,
+      target: choice.object && s.target ? choice.object : s.target,
+      parameters: choice.direction ? { ...s.parameters, direction: choice.direction } : s.parameters,
+      primitive_sequence: s.primitive_sequence?.map((c) => {
+        const parameters = { ...(c.parameters ?? {}) };
+        if (choice.object && parameters.target) parameters.target = choice.object;
+        const primitive = move && c.primitive === 'MOVE_FORWARD' ? move : c.primitive;
+        return { ...c, primitive, parameters };
+      }),
+    })),
+  };
+}
+
+export async function runSkill(doc: SkillDoc, token: Token, on: Callbacks, target?: RunTarget, choice?: SkillChoice) {
+  const chosen = applyChoice(doc, choice);
+  if (target !== 'robot') return runSkillOn(chosen, token, on, target);
+  const problems = physicalArmProblems(chosen);
   if (problems.length) return { ok: false, state: 'failed' as const, error: problems[0], results: [] };
   setArmTargetReal(true);
   try {
-    return await runSkillOn(doc, token, on, target);
+    return await runSkillOn(chosen, token, on, target);
   } finally {
     setArmTargetReal(false);
   }
@@ -144,7 +180,7 @@ async function runSkillOn(
     if (device === 'arm' && real && (step.action === 'PICK' || step.action === 'PLACE') && step.target) {
       const r =
         step.action === 'PICK'
-          ? await runTool('arm_pick', { object: step.target })
+          ? await runTool('arm_pick', { object: step.target, direction: step.parameters?.direction })
           : await runTool('arm_place', { destination: step.target });
       return {
         ok: r.ok,
@@ -155,8 +191,26 @@ async function runSkillOn(
     }
     // PUSH with the arm bridge connected: the camera finds the object, then one push task goes to that point.
     // The primitive_sequence is only what the app's own simulator shows.
+    if (device === 'arm' && real && step.action === 'PUT' && step.target) {
+      const r = await runTool('arm_put', { object: step.target, direction: step.parameters?.direction });
+      return {
+        ok: r.ok,
+        note: typeof r.did === 'string' ? r.did : undefined,
+        error: r.ok ? undefined : String(r.error ?? r.status ?? 'failed'),
+        refused: !!r.refused,
+      };
+    }
+    if (device === 'arm' && real && step.action === 'WAVE' && step.target) {
+      const r = await runTool('arm_wave', { object: step.target, direction: step.parameters?.direction });
+      return {
+        ok: r.ok,
+        note: typeof r.did === 'string' ? r.did : undefined,
+        error: r.ok ? undefined : String(r.error ?? r.status ?? 'failed'),
+        refused: !!r.refused,
+      };
+    }
     if (device === 'arm' && real && step.action === 'PUSH' && step.target) {
-      const r = await runTool('arm_push', { object: step.target });
+      const r = await runTool('arm_push', { object: step.target, direction: step.parameters?.direction });
       return {
         ok: r.ok,
         note: typeof r.did === 'string' ? r.did : undefined,

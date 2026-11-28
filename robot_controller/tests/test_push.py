@@ -23,11 +23,12 @@ def test_push_succeeds_on_mock(make_executor, oid):
     assert ex.c.pushed == [oid]
 
 
-def test_ring_is_not_pushable(make_executor):
+def test_ring_can_be_pushed(make_executor):
     ex = make_executor()
     st = ex.submit(task(("identify_object", {"object_id": "green_ring_02"}),
                         ("push_object", {"object_id": "green_ring_02"})), wait=True)
-    assert st.status != ActionStatus.SUCCEEDED and "cannot be pushed" in st.error.message
+    assert st.status == ActionStatus.SUCCEEDED, st.error
+    assert ex.c.pushed == ["green_ring_02"]
 
 
 def test_push_while_holding_is_refused_before_any_motion(make_executor):

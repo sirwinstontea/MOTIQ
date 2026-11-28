@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from ..digital_twin.frames import ur5e_fk_flange
 
 _OBJECTS_DIR = Path(__file__).resolve().parents[2] / "objects"
 STATE_PATH = Path(__file__).resolve().parents[2] / "runs" / "sim_state.json"
+ADDED_PATH = Path(__file__).resolve().parents[2] / "runs" / "sim_added.json"
 
 # Bottom-centre in the robot base (m). Same layout as the UR5e demo cell.
 OBJECTS = (
@@ -55,6 +57,35 @@ def pose_to_T(pose) -> np.ndarray:
 def T_to_pose(T: np.ndarray) -> list[float]:
     rv = _R_to_rotvec(T[:3, :3])
     return [float(v) for v in (*T[:3, 3], *rv)]
+
+
+def re_name(raw: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", raw).strip("_")
+    return (cleaned or "Object")[:40]
+
+
+def _clamp_size(raw) -> tuple[float, float, float]:
+    vals = list(raw) if isinstance(raw, (list, tuple)) else []
+    while len(vals) < 3:
+        vals.append(0.04)
+    return tuple(max(0.02, min(0.15, float(v))) for v in vals[:3])
+
+
+def _clamp_rgba(raw) -> list[float]:
+    vals = list(raw) if isinstance(raw, (list, tuple)) and len(raw) >= 3 else [0.85, 0.2, 0.15, 1.0]
+    rgb = [max(0.0, min(1.0, float(v))) for v in vals[:3]]
+    return rgb + [1.0]
+
+
+def _clamp_xy(raw, taken: dict[str, list[float]]) -> list[float]:
+    vals = list(raw) if isinstance(raw, (list, tuple)) and len(raw) >= 2 else [-0.45, 0.40]
+    x = max(-0.90, min(-0.25, float(vals[0])))
+    y = max(-0.48, min(0.48, float(vals[1])))
+    for _ in range(8):
+        if all(abs(x - pos[0]) > 0.07 or abs(y - pos[1]) > 0.07 for pos in taken.values()):
+            break
+        y = max(-0.48, min(0.48, y + 0.12))
+    return [x, y]
 
 
 def _quat_xyzw(R: np.ndarray) -> list[float]:
@@ -100,6 +131,7 @@ class BulletWorld:
         self.bodies: dict[str, int] = {}
         self.origins: dict[str, list[float]] = {}
         self.sizes: dict[str, tuple[float, float, float]] = {}
+        self.added: dict[str, dict] = {}
         self._arm_ids: list[int] = []
         self._build()
         self.set_joints([0.0, -math.pi / 2, math.pi / 2, -math.pi / 2, -math.pi / 2, 0.0])
@@ -133,6 +165,7 @@ class BulletWorld:
                                                    basePosition=list(pos), physicsClientId=cid)
             self.origins[name] = [float(v) for v in pos]
             self.sizes[name] = size
+        self._load_added()
         for _ in range(8):
             col = p.createCollisionShape(p.GEOM_SPHERE, radius=0.045, physicsClientId=cid)
             vis = p.createVisualShape(p.GEOM_SPHERE, radius=0.04, rgbaColor=[0.75, 0.75, 0.78, 1], physicsClientId=cid)
@@ -278,8 +311,9 @@ class BulletWorld:
                 continue
             # Same margin on every side. Z used to take the full height as the half-extent, so the
             # box was twice as tall as the part and a drop into the bucket counted as a collision.
+            # Demo meshes are placed on their bottom face. A primitive added later is placed on its centre.
             half = np.array([size[0] / 2 + 0.03, size[1] / 2 + 0.03, size[2] / 2 + 0.02])
-            centre = origin + np.array([0, 0, size[2] / 2])
+            centre = origin if name in self.added else origin + np.array([0, 0, size[2] / 2])
             for pt in pts:
                 d = np.abs(pt - centre)
                 if np.all(d <= half):
@@ -287,14 +321,91 @@ class BulletWorld:
                     break
         return hit
 
+    def _load_added(self) -> None:
+        try:
+            saved = json.loads(ADDED_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(saved, list):
+            return
+        for item in saved:
+            if not isinstance(item, dict):
+                continue
+            try:
+                self._spawn_primitive(item, remember=False)
+            except (TypeError, ValueError):
+                continue
+
+    def _save_added(self) -> None:
+        rows = []
+        for name, extra in self.added.items():
+            origin = self.origins.get(name) or [0, 0, 0]
+            rows.append({"name": name, "shape": extra["shape"], "size_m": extra["size"],
+                         "rgba": extra["rgba"], "xy_m": [origin[0], origin[1]]})
+        try:
+            ADDED_PATH.parent.mkdir(parents=True, exist_ok=True)
+            ADDED_PATH.write_text(json.dumps(rows), encoding="utf-8")
+        except OSError:
+            pass
+
+    def add_primitive(self, *, name: str, shape: str, size_m, rgba, xy_m) -> dict:
+        """Put a box or cylinder on the table and remember it for the next start of the cell."""
+        with self._lock:
+            rec = self._spawn_primitive(
+                {"name": name, "shape": shape, "size_m": size_m, "rgba": rgba, "xy_m": xy_m},
+                remember=True,
+            )
+            self._save_added()
+            self._publish()
+            return rec
+
+    def _spawn_primitive(self, spec: dict, *, remember: bool) -> dict:
+        raw_name = re_name(str(spec.get("name") or "Object"))
+        name = raw_name
+        n = 2
+        while name in self.bodies:
+            name = f"{raw_name}_{n}"
+            n += 1
+        shape = "cylinder" if str(spec.get("shape") or "").lower() == "cylinder" else "box"
+        size = _clamp_size(spec.get("size_m") or spec.get("size") or [0.04, 0.04, 0.04])
+        rgba = _clamp_rgba(spec.get("rgba"))
+        xy = _clamp_xy(spec.get("xy_m") or spec.get("xy") or [-0.45, 0.40], self.origins)
+        p, cid = self._p, self.client
+        if shape == "cylinder":
+            radius, height = max(size[0], size[1]) / 2, size[2]
+            col = p.createCollisionShape(p.GEOM_CYLINDER, radius=radius, height=height, physicsClientId=cid)
+            vis = p.createVisualShape(p.GEOM_CYLINDER, radius=radius, length=height, rgbaColor=rgba, physicsClientId=cid)
+            size = (radius * 2, radius * 2, height)
+            pos = [xy[0], xy[1], height / 2]
+        else:
+            col = p.createCollisionShape(p.GEOM_BOX, halfExtents=[v / 2 for v in size], physicsClientId=cid)
+            vis = p.createVisualShape(p.GEOM_BOX, halfExtents=[v / 2 for v in size], rgbaColor=rgba, physicsClientId=cid)
+            pos = [xy[0], xy[1], size[2] / 2]
+        self.bodies[name] = p.createMultiBody(
+            baseMass=0, baseCollisionShapeIndex=col, baseVisualShapeIndex=vis, basePosition=pos, physicsClientId=cid)
+        self.origins[name] = [float(v) for v in pos]
+        self.sizes[name] = tuple(float(v) for v in size)
+        self.added[name] = {"shape": shape, "size": [round(float(v), 4) for v in size],
+                            "rgba": [round(float(v), 3) for v in rgba]}
+        if not remember:
+            return {"name": name}
+        return {"name": name, "shape": shape, "size_m": self.added[name]["size"],
+                "rgba": self.added[name]["rgba"], "xy_m": [round(xy[0], 4), round(xy[1], 4)]}
+
     def _publish(self) -> None:
         objects = {}
         for name in self.bodies:
             T = self.object_pose(name)
             if T is None:
                 continue
-            objects[name] = {"xyz": [round(float(v), 5) for v in T[:3, 3]],
-                             "quat": [round(float(v), 5) for v in _quat_xyzw(T[:3, :3])]}
+            rec = {"xyz": [round(float(v), 5) for v in T[:3, 3]],
+                   "quat": [round(float(v), 5) for v in _quat_xyzw(T[:3, :3])]}
+            extra = self.added.get(name)
+            if extra:
+                rec["shape"] = extra["shape"]
+                rec["size"] = extra["size"]
+                rec["rgba"] = extra["rgba"]
+            objects[name] = rec
         payload = {"flange": [round(float(v), 5) for v in T_to_pose(self.flange_T())],
                    "moving": bool(self.moving), "held": self._held, "objects": objects}
         try:

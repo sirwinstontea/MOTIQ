@@ -17,7 +17,7 @@ import type { VoiceCommand } from '../skills/fromVoice';
 import { generateSkill } from '../skills/generate';
 import { nameSkill } from '../skills/nameSkill';
 import { deleteLearned, fetchLearned, isLearned, storeLearned } from '../skills/store';
-import { Progress, runSkill, RunTarget, StepResult, Token } from '../skills/runner';
+import { Progress, runSkill, RunTarget, SkillChoice, StepResult, Token } from '../skills/runner';
 import { useNotify } from './useNotify';
 
 export type { StepResult };
@@ -231,7 +231,7 @@ export function useSkills() {
   );
 
   const start = useCallback(
-    async (id: string, via: Run['via'] = 'tap', target?: RunTarget): Promise<ToolResult> => {
+    async (id: string, via: Run['via'] = 'tap', target?: RunTarget, choice?: SkillChoice): Promise<ToolResult> => {
       const doc = find(id);
       // a skill that can't even start is an error notification too (voice and Show Motion both run skills here)
       const refuse = (error: string, name = id) => {
@@ -268,7 +268,7 @@ export function useSkills() {
             results[i] = res;
             return { ...r, results };
           }),
-      }, where);
+      }, where, choice);
 
       const endedAt = Date.now();
       token.current = null;

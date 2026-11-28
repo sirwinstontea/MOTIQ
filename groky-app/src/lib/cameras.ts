@@ -27,10 +27,12 @@ function visionCameras(): Camera[] {
     .split(',')
     .map((x) => x.trim().toLowerCase())
     .filter((x) => x === 'arm' || x === 'webcam');
-  const armListed = names.includes('arm') && !devices.arm?.url;
+  const hasBridge = Boolean(devices.arm?.url);
   return names.flatMap((x) => {
+    // The bridge already shows its own camera. The sim picture is the one entry below.
+    if (x === 'arm' && hasBridge) return [];
     if (x === 'webcam') {
-      if (armListed) return [];
+      if (!hasBridge && names.includes('arm')) return [];
       return [{
         id: 'vision-arm',
         label: 'Sim camera',

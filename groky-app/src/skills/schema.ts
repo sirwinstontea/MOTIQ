@@ -181,5 +181,5 @@ export type SkillDoc = {
     reject_moves_outside_operational_limits?: boolean;
   };
   review: { revision: number; approved: boolean; approved_by: string | null; approval_timestamp: string | null };
-  app?: { icon?: string; builtin?: boolean };
+  app?: { icon?: string; builtin?: boolean; chooses?: 'object-direction' };
 };

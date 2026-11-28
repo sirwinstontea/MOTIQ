@@ -136,6 +136,30 @@ def create_app(ex: TaskExecutor, *, auth: tuple[str, str] | None = None) -> Fast
             operator = "reset"
         return ex.reset_cell(operator or "reset")
 
+    @app.post("/sim/objects")
+    async def add_sim_object(request: Request):
+        """Add a box or cylinder to the PyBullet cell. The arm camera copies it from sim_state.json."""
+        world = getattr(ex.c, "world", None)
+        if world is None or not hasattr(world, "add_primitive"):
+            raise HTTPException(409, "the PyBullet simulation is not running")
+        try:
+            body = await request.json()
+        except Exception:
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(422, "body must be a JSON object")
+        try:
+            rec = world.add_primitive(
+                name=str(body.get("name") or "Object"),
+                shape=str(body.get("shape") or "box"),
+                size_m=body.get("size_m") or [0.04, 0.04, 0.04],
+                rgba=body.get("rgba") or [0.9, 0.15, 0.12, 1],
+                xy_m=body.get("xy_m") or [-0.45, 0.40],
+            )
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"ok": True, "object": rec}
+
     @app.post("/operator/reset")
     async def operator_reset(request: Request):
         """Operator clears a latched FAULT/CANCELLED state. Same-PC only; not an AI tool,
