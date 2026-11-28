@@ -184,6 +184,8 @@ def make_handler(launcher: Launcher):
                 return self._json({"ok": True})
             if p == "/api/robodk":
                 return self._json(launcher.robodk.start())
+            if p == "/api/robodk/confirm":
+                return self._json(launcher.robodk.confirm())
             if p == "/api/browse":
                 return self._json({"path": browse_file(b.get("title") or "Choose a file")})
             if p == "/api/quit":

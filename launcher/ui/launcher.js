@@ -115,8 +115,14 @@ function questionBody(q) {
   if (q.kind === 'robodk') {
     const ins = S.det.robodk_install || { state: 'idle' };
     if (S.det.robodk) return `<div class="ml-note ok">${svg('check')}<span>RoboDK is installed.</span></div>`;
+    if (ins.state === 'confirm') {
+      return `<div class="ml-note">${svg('shield')}<span>Install <b class="oc-mono">${esc(ins.name || 'RoboDK')}</b>? MOTIQ checked its signature.</span></div>
+        <button class="oc-btn oc-btn--primary oc-btn--lg ml-yes" data-act="robodk-confirm">Yes, install this file</button>
+        <button class="oc-btn oc-btn--ghost" data-act="robodk" style="margin-top:8px">Download again</button>
+        ${ins.message ? `<p class="ml-faint">${esc(ins.message)}</p>` : ''}`;
+    }
     const busy = ins.state === 'downloading' || ins.state === 'installing';
-    return `<button class="oc-btn oc-btn--primary oc-btn--lg ml-yes" data-act="robodk" ${busy ? 'disabled' : ''}>${busy ? 'Installing…' : ins.state === 'failed' ? 'Try again' : 'Yes, install it'}</button>
+    return `<button class="oc-btn oc-btn--primary oc-btn--lg ml-yes" data-act="robodk" ${busy ? 'disabled' : ''}>${busy ? 'Waiting…' : ins.state === 'failed' ? 'Try again' : 'Yes, install it'}</button>
       ${ins.message ? `<p class="ml-faint">${esc(ins.message)}</p>` : ''}`;
   }
   if (q.kind === 'confirm') {
@@ -278,7 +284,8 @@ function renderHome() {
 }
 
 const GROUPS = [['Robot', ['robot', 'mode', 'robot_ip', 'ur_jog', 'real_ack', 'gripper', 'tool_size', 'speed']],
-  ['Camera', ['camera', 'camera_pick']], ['Voice and AI', ['ai', 'key', 'language']], ['Device', ['client']]];
+  ['Camera', ['camera', 'camera_pick']], ['Voice and AI', ['ai', 'key', 'language']],
+  ['Device', ['client', 'lan_ack']]];
 
 function renderSettings() {
   const vis = visible();
@@ -370,6 +377,7 @@ async function act(name) {
   else if (name === 'answers') go('#summary');
   else if (name === 'rescan') { S.scanning = true; render(); await refresh(true); S.scanning = false; render(); }
   else if (name === 'robodk') { await api('/api/robodk', {}); await refresh(); render(); }
+  else if (name === 'robodk-confirm') { await api('/api/robodk/confirm', {}); await refresh(); render(); }
   else if (name === 'home') go('#home');
   else if (name === 'browse') {
     const res = await api('/api/browse', { title: 'Choose ur_jog.py' });

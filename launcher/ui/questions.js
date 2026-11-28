@@ -58,9 +58,9 @@ const LANGS = [['', 'Automatic'], ['en', 'English'], ['it', 'Italiano'], ['es-ES
   ['es-MX', 'Español (México)'], ['fr', 'Français'], ['de', 'Deutsch'], ['pt-BR', 'Português (Brasil)'],
   ['nl', 'Nederlands'], ['ja', '日本語'], ['zh', '中文']];
 const CLIENTS = {
-  pc: { title: 'This computer', icon: 'sim' },
-  phone: { title: 'Phone or tablet', sub: 'Expo Go, same Wi-Fi.', icon: 'phone' },
-  both: { title: 'Both', icon: 'both' },
+  pc: { title: 'This computer', sub: 'Loopback only — safest.', icon: 'sim' },
+  phone: { title: 'Phone or tablet', sub: 'Expo Go on this Wi-Fi (LAN trust).', icon: 'phone' },
+  both: { title: 'Both', sub: 'PC and phone on this Wi-Fi (LAN trust).', icon: 'both' },
 };
 
 const isApp = (c) => c.mode === 'app';
@@ -217,8 +217,20 @@ const QUESTIONS = [
   {
     id: 'client', nav: 'Device', title: 'Where will you use it?', kind: 'choice', show: () => true,
     options: () => Object.entries(CLIENTS).map(([v, x]) => ({ value: v, ...x })),
-    get: (c) => c.client, set: (c, v) => { c.client = v; },
+    get: (c) => c.client, set: (c, v) => { c.client = v; if (v === 'pc') c.lan_ack = false; },
     summary: (c) => CLIENTS[c.client].title,
+  },
+  {
+    id: 'lan_ack', nav: 'Wi-Fi trust', title: 'Anyone on this Wi-Fi can use MOTIQ while it runs',
+    kind: 'choice',
+    show: (c) => c.client === 'phone' || c.client === 'both',
+    options: () => ([
+      { value: 'yes', title: 'I understand', sub: 'Phone path shares this Wi-Fi. A real arm stays local-only.' },
+      { value: 'no', title: 'This computer only', sub: 'Safer. Switch back to PC.' },
+    ]),
+    get: (c) => (c.lan_ack ? 'yes' : ''),
+    set: (c, v) => { if (v === 'yes') c.lan_ack = true; else { c.lan_ack = false; c.client = 'pc'; } },
+    summary: (c) => (c.lan_ack ? 'Accepted' : 'Not accepted'),
   },
   {
     id: 'speed', nav: 'Speed limit', title: 'Max speed', kind: 'range', min: 5, max: 50, step: 5,

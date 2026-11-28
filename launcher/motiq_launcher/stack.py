@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import socket
 import subprocess
 import threading
@@ -143,24 +144,33 @@ class Stack:
     # -------------------------------------------------------------- run
     def start(self, cfg: dict, plan: dict, node_exe: str, clear_cache: bool, log=print) -> None:
         self.stop(log)
-        self.cfg, self.plan = cfg, plan
-        p = cfg["ports"]
+        # Per-run session key for Expo/bridge/xAI-proxy. The Metro bundle is fetchable on the LAN in phone
+        # mode, so a long-lived bridge_key must never be the value inlined as EXPO_PUBLIC_BRIDGE_KEY.
+        run_key = secrets.token_urlsafe(24)
+        cfg_run = {**cfg, "bridge_key": run_key}
+        self.cfg, self.plan = cfg_run, plan
+        p = cfg_run["ports"]
         self.app_url = f"http://localhost:{p['expo']}"
-        self.phone_url = f"exp://{plan['host']}:{p['expo']}" if plan["bind"] == "0.0.0.0" else ""
+        self.phone_url = f"exp://{plan['host']}:{p['expo']}" if plan.get("lan") else ""
         busy = [n for n, port in p.items() if n != "launcher" and port_open(int(port))]
         if busy:
             raise RuntimeError(f"port {p[busy[0]]} ({busy[0]}) is already in use. Close the other MOTIQ window or "
                                "terminal that is still running, then press Start again.")
         if plan["robodk"]:
             self._start_robodk(log)
-        key = configure.secret_env(cfg).get("XAI_API_KEY", "")
+        # Rewrite EXPO_PUBLIC_* (including the fresh session key) before Metro starts.
+        configure.set_env_file(paths.APP / ".env", paths.APP / ".env.example",
+                               configure.app_env(cfg_run, plan))
+        # Session key always rotates → Metro must rebuild so the phone/PC bundle matches.
+        clear_cache = True
+        key = configure.secret_env(cfg_run).get("XAI_API_KEY", "")
         if key:   # the app reaches xAI through this proxy, so it never holds the key
             host = plan["host"]
             origins = {f"http://{h}:{p['expo']}" for h in ("localhost", "127.0.0.1", host)}
-            self.xai.start(plan["bind"], int(p["xai_proxy"]), key, cfg["bridge_key"], origins)
+            self.xai.start(plan["bind"], int(p["xai_proxy"]), key, run_key, origins)
             log("xAI proxy is up")
         with self.lock:
-            self.services = {s.name: s for s in self._services(cfg, plan, node_exe, clear_cache)}
+            self.services = {s.name: s for s in self._services(cfg_run, plan, node_exe, clear_cache)}
         order = list(self.services.values())
         for svc in order:
             log(f"starting {LABELS.get(svc.name, svc.name)}")

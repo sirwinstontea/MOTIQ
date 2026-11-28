@@ -22,6 +22,7 @@ DEFAULTS: dict = {
     "ai": {"provider": "xai", "key": ""},   # xai | openrouter | none
     "language": "",                     # BCP-47 hint for speech recognition, "" = auto-detect
     "client": "pc",                     # pc | phone | both
+    "lan_ack": False,                   # phone/both: operator accepted that LAN peers can use MOTIQ while it runs
     "speed_percent": 10,
     "bridge_key": "",
     "ports": {"vision": 8000, "teach": 8001, "bridge": 8080, "controller": 8765, "chooser": 8771,
@@ -77,12 +78,13 @@ def save(cfg: dict) -> dict:
 
 
 def public(cfg: dict) -> dict:
-    """What the setup page may see: never the key itself, only whether one is saved and its last 4 characters."""
+    """What the setup page may see: never the xAI key or bridge_key, only whether a key is saved and its last 4."""
     out = copy.deepcopy(cfg)
     key = out["ai"].pop("key", "") or ""
     out["ai"]["has_key"] = bool(key)
     out["ai"]["key_hint"] = key[-4:] if len(key) > 10 else ""
     out["ai"]["key"] = ""
+    out["bridge_key"] = ""
     return out
 
 
@@ -152,13 +154,20 @@ def arm_reachable(ip: str, port: int = 30002, timeout: float = 1.5) -> bool:
 
 def plan(cfg: dict, robodk_found: bool = False, probe: bool = True) -> dict:
     """What a config turns into: which services run, on which backend, reachable at which address.
-    Every non-demo setup runs on RoboDK; a configured real arm is added on top whenever it is reachable."""
+    Every non-demo setup runs on RoboDK; a configured real arm is added on top whenever it is reachable.
+
+    LAN bind (0.0.0.0) is only used for phone/both after lan_ack, and never when a real arm is active —
+    the Expo bundle inlines the session auth key, so anyone on the Wi-Fi could otherwise drive the arm
+    or bill the operator's xAI key.
+    """
     mode = cfg["mode"]
-    phone = cfg["client"] in ("phone", "both")
-    host = lan_ip() if phone else "127.0.0.1"
+    want_phone = cfg["client"] in ("phone", "both")
     backend = "mock" if mode == "app" else "robodk_sim"
     real_arm = (mode == "real" and bool(cfg.get("real_ack")) and bool(cfg.get("ur_jog"))
                 and probe and arm_reachable(cfg.get("robot_ip") or ""))
+    # Phone on LAN only when explicitly acknowledged and no physical arm is exposed.
+    lan = bool(want_phone and cfg.get("lan_ack") and not real_arm)
+    host = lan_ip() if lan else "127.0.0.1"
     services = ["expo"]
     if mode != "app":
         services = ["chooser", "vision", "teach", "controller", "bridge", "expo"]
@@ -169,7 +178,8 @@ def plan(cfg: dict, robodk_found: bool = False, probe: bool = True) -> dict:
         "python": mode != "app",
         "services": services,
         "host": host,                                  # what the app uses to reach the services
-        "bind": "0.0.0.0" if phone else "127.0.0.1",   # where the services listen
+        "bind": "0.0.0.0" if lan else "127.0.0.1",     # where the services listen
+        "lan": lan,
         "vision_mode": {"none": "synthetic"}.get(cam, cam),
         "real_arm": real_arm,
         "robodk": backend == "robodk_sim",
