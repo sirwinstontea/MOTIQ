@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
-import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, stackIsSimulation, visibleCameras } from '../src/lib/simStack';
+import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { makeSkill, validateSkill } from '../src/skills/index';
@@ -220,6 +220,22 @@ check('a mock run does not say URSim', () => {
   assert.deepEqual(cams.map((c) => c.id), ['vision-arm']);
   assert.equal(visibleCameras(true, [{ id: 'tablet' }])[0].id, 'tablet');
   assert.equal(visibleCameras(false, [{ id: 'tablet' }])[0].id, 'tablet');
+});
+
+check('desktop skills keep the example and the learned ones', () => {
+  const rows = [
+    { skill: { id: 'arm_touch_blue_bucket_01' }, app: { builtin: true } },
+    { skill: { id: 'arm_locate_orange_screw_03' }, app: { builtin: true } },
+    { skill: { id: 'arm_push_blue_bucket_01' }, app: { builtin: true } },
+    { skill: { id: 'arm_overview' }, app: { builtin: true } },
+    { skill: { id: 'arm_sim_screw_in_bucket' }, app: { builtin: true } },
+    { skill: { id: 'skill_learned' }, app: { builtin: false } },
+  ];
+  assert.deepEqual(
+    skillsOnPage(true, rows).map((s) => s.skill.id),
+    ['arm_overview', 'arm_sim_screw_in_bucket', 'skill_learned'],
+  );
+  assert.equal(skillsOnPage(false, rows).length, rows.length);
 });
 
 check('desktop skills hide the cell tools', () => {

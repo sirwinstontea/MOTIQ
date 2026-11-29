@@ -13,7 +13,7 @@ import { bridgeRealArm, devices } from '../devices';
 import { useDevices } from '../hooks/useDevices';
 import { desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { useFullAccess } from '../lib/fullAccess';
-import { onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel } from '../lib/simStack';
+import { onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel, skillsOnPage } from '../lib/simStack';
 import { confirmAction } from '../lib/confirm';
 import { ago } from '../lib/time';
 import { isLearned } from '../skills/store';
@@ -50,7 +50,7 @@ export default function Skills({ skills }: { skills: SkillsApi }) {
   const [calibrating, setCalibrating] = useState(false);
   const [twinOpen, setTwinOpen] = useState(false);
 
-  const list = skills.skills;
+  const list = skillsOnPage(isMotiqDesktop(), skills.skills);
 
   const duplicate = (k: SkillDoc) => {
     const copy: SkillDoc = JSON.parse(JSON.stringify(k));

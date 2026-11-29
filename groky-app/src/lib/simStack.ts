@@ -33,6 +33,17 @@ export function showCellCards(desktop: boolean): boolean {
   return !desktop;
 }
 
+const DESKTOP_EXAMPLES = new Set(['arm_overview', 'arm_sim_screw_in_bucket']);
+
+/** Desktop shows learned skills plus two examples. The locate, touch, and push catalog stays on the web client. */
+export function skillsOnPage<T extends { skill: { id: string }; app?: { builtin?: boolean } }>(
+  desktop: boolean,
+  skills: T[],
+): T[] {
+  if (!desktop) return skills;
+  return skills.filter((s) => !s.app?.builtin || DESKTOP_EXAMPLES.has(s.skill.id));
+}
+
 /** Toast under a running skill. Mock must not say RoboDK or URSim. */
 export function runPlacePhrase(opts: {
   steps: number;
