@@ -111,21 +111,33 @@ def handle_exited(proc: subprocess.Popen) -> str:
     return action
 
 
-def wait_port(name: str, port: int, proc: subprocess.Popen, timeout: float = 45.0) -> bool:
-    """True once 127.0.0.1:port accepts a connection. Printing "ready" before this
-    races the first voice or video request."""
+def port_open(port: int) -> bool:
     import socket
 
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def ours_is_listening(child_alive: bool, port_accepts: bool) -> bool:
+    """A port that already accepts is not this child if the child has exited."""
+    return child_alive and port_accepts
+
+
+def wait_port(name: str, port: int, proc: subprocess.Popen, timeout: float = 45.0) -> bool:
+    """True once this process is still alive and 127.0.0.1:port accepts a connection.
+    An older server on the same port must not count as ready."""
     deadline = time.time() + timeout
     while time.time() < deadline:
         if proc.poll() is not None:
             print(f"[stack] {name} exited code={proc.returncode} before it listened", flush=True)
             return False
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.4):
-                return True
-        except OSError:
-            time.sleep(0.25)
+        accepts = port_open(port)
+        if ours_is_listening(proc.poll() is None, accepts):
+            return True
+        time.sleep(0.25)
     print(f"[stack] {name} did not listen on {port} within {timeout:.0f}s", flush=True)
     return False
 
@@ -174,6 +186,25 @@ def main() -> int:
 
     signal.signal(signal.SIGINT, cleanup)
     signal.signal(signal.SIGTERM, cleanup)
+
+    # Do not treat a leftover server as this stack. Electron would print Ready and then the new
+    # process would die on "address already in use".
+    taken = [
+        (label, port)
+        for label, port in (
+            ("vision", VISION_PORT),
+            ("teach", TEACH_PORT),
+            ("chooser", CHOOSER_PORT),
+            ("controller", CTRL_PORT),
+            ("bridge", BRIDGE_PORT),
+        )
+        if port_open(port)
+    ]
+    if taken:
+        for label, port in taken:
+            print(f"[stack] {label} port {port} is already in use", flush=True)
+        print("[stack] status: Motiq is already running", flush=True)
+        return 1
 
     py_rc = pick_python(venv_python(RC))
     py_cv = pick_python(venv_python(CV), Path(py_rc))

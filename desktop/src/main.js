@@ -30,6 +30,7 @@ let ports = null;
 let sessionToken = crypto.randomBytes(24).toString('hex');
 let statusText = 'Starting…';
 let stackRestarts = 0;
+let stackHeld = false;
 
 function motiqRoot() {
   if (app.isPackaged) {
@@ -66,6 +67,7 @@ function parseStackStatus(line) {
   if (!m) return;
   const text = m[1].trim();
   if (text === 'Ready') stackRestarts = 0;
+  if (text === 'Motiq is already running') stackHeld = true;
   setStatus(text);
 }
 
@@ -152,6 +154,7 @@ async function startStack() {
     env.EXPO_PUBLIC_XAI_API_KEY = xai;
   }
 
+  stackHeld = false;
   setStatus('Starting local services…');
   const proc = spawn(found.python, [script], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   stackProc = proc;
@@ -175,7 +178,7 @@ async function startStack() {
     console.log('[stack] exited', code);
     if (stackProc === proc) stackProc = null;
     if (stackStopping || quitting) return;
-    if (shouldRestartStack({ quitting, stopping: false, restarts: stackRestarts })) {
+    if (shouldRestartStack({ quitting, stopping: false, restarts: stackRestarts, held: stackHeld })) {
       stackRestarts += 1;
       setStatus('Services stopped. Starting them again…');
       setTimeout(() => {

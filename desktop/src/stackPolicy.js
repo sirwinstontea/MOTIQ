@@ -5,9 +5,10 @@ function keepStatusOnUpdaterMiss(current) {
   return current;
 }
 
-// An unexpected stack exit starts it again, twice. Quit and an intentional stop do not.
-function shouldRestartStack({ quitting, stopping, restarts }) {
-  if (quitting || stopping) return false;
+// An unexpected stack exit starts it again, twice. Quit, an intentional stop,
+// and a port that already belongs to a running Motiq do not.
+function shouldRestartStack({ quitting, stopping, restarts, held = false }) {
+  if (quitting || stopping || held) return false;
   return restarts < 2;
 }
 

@@ -15,6 +15,9 @@ assert ss.child_exit_action("teach", 0) == "restart"
 assert ss.child_exit_action("teach", 1) == "restart"
 assert ss.child_exit_action("vision", 2) == "leave"
 assert ss.child_exit_action("chooser", 2) == "leave"
+assert ss.ours_is_listening(True, True) is True
+assert ss.ours_is_listening(False, True) is False
+assert ss.ours_is_listening(True, False) is False
 assert ss.vision_fps("synthetic") == 4.0
 assert ss.vision_fps("webcam") is None
 assert ss.vision_fps("realsense") is None
