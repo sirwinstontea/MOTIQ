@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - '!desktop/RELEASE_CHECKLIST.md'
       - 'groky-app/**'
       - 'computer-vision-to-app/**'
       - '.github/workflows/desktop-ci.yml'
@@ -13,6 +14,7 @@ on:
     branches: [main]
     paths:
       - 'desktop/**'
+      - '!desktop/RELEASE_CHECKLIST.md'
       - 'groky-app/**'
       - 'computer-vision-to-app/**'
       - '.github/workflows/desktop-ci.yml'

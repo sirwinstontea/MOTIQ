@@ -22,8 +22,8 @@ Windows/macOS release runners or a clean VM.
 Pull request CI builds `MotiqSetup-*.exe` on `windows-latest` and the disk image plus zip on `macos-latest`. A green job is the build proof. A clean-machine first launch is still separate.
 
 ### Windows (`windows-latest`)
-- [ ] `MotiqSetup-*.exe` built by `.github/workflows/desktop-release.yml`
-- [ ] `latest.yml` + blockmap uploaded
+- [x] `MotiqSetup-1.0.0.exe` built by pull request CI (run 46299122592)
+- [x] `latest.yml` + blockmap uploaded (artifact `motiq-windows`)
 - [ ] Installer launches on a clean Windows machine with **no Python / Node / git**
 - [ ] First-run wizard appears on first launch from installer
 - [ ] Choosing **Mock** completes startup without RoboDK installed
