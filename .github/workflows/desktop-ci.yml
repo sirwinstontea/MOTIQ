@@ -46,6 +46,7 @@ jobs:
         working-directory: desktop
         run: |
           node scripts/test-stack-policy.js
+          node scripts/test-secrets.js
           node -e "
             (async () => {
             require('module')._cache[require.resolve('electron')] = {

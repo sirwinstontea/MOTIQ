@@ -25,7 +25,7 @@ import {
   type ChooserRobot,
   type ChooserState,
 } from '../lib/chooser';
-import { isMotiqDesktop } from '../lib/desktopConfig';
+import { chooserMissingHint, hardwareHint, isMotiqDesktop, voiceKeyStatus } from '../lib/desktopConfig';
 import { setFullAccess, useFullAccess } from '../lib/fullAccess';
 import { devices } from '../devices';
 import { Colors, Mode, radius, shadowFloat, type, useStyles, useTheme } from '../theme';
@@ -51,7 +51,15 @@ export default function Settings({ open, onClose }: Props) {
   const s = useStyles(makeStyles);
   const mobile = useWindowDimensions().width < 641;
   const desktop = isMotiqDesktop();
-  const auth = env.tokenUrl ? 'token server' : env.xaiProxy ? 'MOTIQ (key kept on this PC)' : env.xaiKey ? 'api key (dev)' : 'not set';
+  const auth = desktop
+    ? voiceKeyStatus(!!env.xaiKey)
+    : env.tokenUrl
+      ? 'token server'
+      : env.xaiProxy
+        ? 'MOTIQ (key kept on this PC)'
+        : env.xaiKey
+          ? 'api key (dev)'
+          : 'not set';
   const full = useFullAccess();
 
   const [chooserUrl, setChooserUrlState] = useState('');
@@ -60,6 +68,7 @@ export default function Settings({ open, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [apiKeyDraft, setApiKeyDraft] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -130,6 +139,34 @@ export default function Settings({ open, onClose }: Props) {
     }
   };
 
+  const saveVoiceKey = async (value: string) => {
+    setBusy(true);
+    setMsg(null);
+    setErr(null);
+    try {
+      const desk = typeof window !== 'undefined' ? window.motiqDesktop : undefined;
+      if (!desk?.setApiKey) {
+        setErr('Voice key can be saved from the Motiq app.');
+        return;
+      }
+      const r = await desk.setApiKey(value);
+      if (!r?.ok) {
+        setErr(r?.error || 'Could not save the voice key.');
+        return;
+      }
+      if (r.cfg && typeof window !== 'undefined') {
+        window.__MOTIQ_DESKTOP__ = { ...window.__MOTIQ_DESKTOP__, ...r.cfg, MOTIQ_DESKTOP: '1' };
+        window.dispatchEvent(new Event('motiq-desktop-config'));
+      }
+      setApiKeyDraft('');
+      setMsg(r.hasKey ? 'Voice key saved.' : 'Voice key removed.');
+    } catch (e: any) {
+      setErr(String(e?.message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const setBackend = async (backend: string) => {
     setBusy(true);
     setMsg(null);
@@ -175,6 +212,34 @@ export default function Settings({ open, onClose }: Props) {
             <Text style={[s.overline, { marginTop: 0 }]}>Appearance</Text>
             <Segmented options={modes} value={mode} onChange={setMode} stretch />
 
+            {desktop && (
+              <>
+                <Text style={s.overline}>Voice</Text>
+                <Text style={s.sectionHint}>{voiceKeyStatus(!!env.xaiKey)}. Tasks beyond pick and place use it.</Text>
+                <TextInput
+                  value={apiKeyDraft}
+                  onChangeText={setApiKeyDraft}
+                  placeholder="xai-..."
+                  placeholderTextColor={c.faint}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry
+                  style={s.input}
+                />
+                <View style={s.rowActions}>
+                  <Button
+                    label="Save key"
+                    size="sm"
+                    onPress={() => saveVoiceKey(apiKeyDraft)}
+                    disabled={busy || !apiKeyDraft.trim()}
+                  />
+                  {!!env.xaiKey && (
+                    <Button label="Remove key" size="sm" variant="ghost" onPress={() => saveVoiceKey('')} disabled={busy} />
+                  )}
+                </View>
+              </>
+            )}
+
             {!!env.launcherUrl && (
               <>
                 <Text style={s.overline}>Setup</Text>
@@ -205,17 +270,18 @@ export default function Settings({ open, onClose }: Props) {
             {/* developer details: only when the app runs without the MOTIQ launcher, which sets all of this up */}
             {!env.launcherUrl && (
             <>
-            <Text style={s.overline}>Connections</Text>
-            <Row label="Grok voice" value={`${env.voiceModel} · ${env.voice}`} />
-            <Row label="Auth" value={auth} color={auth === 'not set' ? c.warn : undefined} />
-            {Object.values(devices).map((d, i, all) => (
-              <Row key={d.label} label={d.label} value={d.url || 'simulated'} last={i === all.length - 1} />
-            ))}
-            <Text style={s.hint}>
-              {desktop
-                ? 'Desktop loopback URLs are injected by Motiq at startup. Restart Motiq after changing the local stack.'
-                : 'Edit .env and restart the dev app to change bridge / vision URLs.'}
-            </Text>
+            {!desktop && (
+              <>
+                <Text style={s.overline}>Connections</Text>
+                <Row label="Grok voice" value={`${env.voiceModel} · ${env.voice}`} />
+                <Row label="Auth" value={auth} color={auth === 'not set' ? c.warn : undefined} />
+                {Object.values(devices).map((d, i, all) => (
+                  <Row key={d.label} label={d.label} value={d.url || 'simulated'} last={i === all.length - 1} />
+                ))}
+                <Text style={s.hint}>Edit .env and restart the dev app to change bridge / vision URLs.</Text>
+              </>
+            )}
+            {desktop && <Text style={s.hint}>Services run on this computer.</Text>}
 
             <Text style={s.overline}>Objects</Text>
             <Text style={s.sectionHint}>
@@ -225,22 +291,36 @@ export default function Settings({ open, onClose }: Props) {
             <ObjectsWizard />
 
             <Text style={s.overline}>Hardware</Text>
-            <Text style={s.sectionHint}>
-              Pick the arm and sim backend. This calls robot-chooser on the robot PC and rewrites its controller config.
-            </Text>
-            <Text style={s.fieldLabel}>Chooser URL</Text>
-            <TextInput
-              value={chooserUrl}
-              onChangeText={setChooserUrlState}
-              placeholder="http://192.168.1.50:8770"
-              placeholderTextColor={c.faint}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={s.input}
-            />
+            <Text style={s.sectionHint}>{hardwareHint(desktop)}</Text>
+            {!desktop && (
+              <>
+                <Text style={s.fieldLabel}>Chooser URL</Text>
+                <TextInput
+                  value={chooserUrl}
+                  onChangeText={setChooserUrlState}
+                  placeholder="http://127.0.0.1:8771"
+                  placeholderTextColor={c.faint}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={s.input}
+                />
+              </>
+            )}
             <View style={s.rowActions}>
-              <Button label="Save URL" size="sm" onPress={saveUrl} disabled={busy} />
+              {!desktop && <Button label="Save URL" size="sm" onPress={saveUrl} disabled={busy} />}
               <Button label="Refresh" size="sm" onPress={load} disabled={busy || loading} />
+              {desktop && (
+                <Button
+                  label="Export diagnostics"
+                  size="sm"
+                  variant="ghost"
+                  onPress={async () => {
+                    const saved = await window.motiqDesktop?.exportDiagnostics?.();
+                    if (saved) setMsg('Diagnostics saved.');
+                  }}
+                  disabled={busy}
+                />
+              )}
             </View>
 
             {loading && (
@@ -297,12 +377,7 @@ export default function Settings({ open, onClose }: Props) {
               </>
             )}
 
-            {!loading && !state && !err && (
-              <Text style={s.hint}>
-                Start robot-chooser on the PC:{'\n'}
-                python -m robot_chooser serve --host 0.0.0.0 --port 8770
-              </Text>
-            )}
+            {!loading && !state && !err && <Text style={s.hint}>{chooserMissingHint(desktop)}</Text>}
 
             {msg && <Text style={[s.hint, { color: c.ok, marginTop: 10 }]}>{msg}</Text>}
             {err && <Text style={[s.hint, { color: c.bad, marginTop: 10 }]}>{err}</Text>}

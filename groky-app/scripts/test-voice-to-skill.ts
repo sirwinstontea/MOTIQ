@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, isTemplateArm, sketchRefusal } from '../src/lib/activeArm';
-import { cameraStartsOn } from '../src/lib/desktopConfig';
+import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import { armMotionHeaders, learnedSkillRunsNow, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { makeSkill, validateSkill } from '../src/skills/index';
@@ -167,6 +167,16 @@ check('synthetic desktop leaves the camera off', () => {
   assert.equal(cameraStartsOn(true, 'off', 'webcam'), false);
   assert.equal(cameraStartsOn(true, 'on', 'synthetic'), true);
   assert.equal(cameraStartsOn(false, null, 'synthetic'), true);
+});
+
+check('desktop settings never tell the user to start a server', () => {
+  assert.equal(voiceKeyStatus(true), 'Voice key saved');
+  assert.equal(voiceKeyStatus(false), 'No voice key');
+  for (const line of [chooserMissingHint(true), chooserMissingHint(false), hardwareHint(true)]) {
+    assert.equal(/python|0\.0\.0\.0|:\d{2,5}/.test(line), false);
+  }
+  assert.match(hardwareHint(true), /RoboDK/);
+  assert.match(chooserMissingHint(true), /still starting/);
 });
 
 check('an unclear sentence does not invent a skill', () => {

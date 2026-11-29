@@ -349,6 +349,16 @@ ipcMain.handle('motiq:set-backend', async (_e, backend) => {
   return { ok: true, backend: next };
 });
 
+ipcMain.handle('motiq:set-api-key', async (_e, value) => {
+  const text = String(value ?? '').trim();
+  if (text.length > 512) return { ok: false, error: 'That key is too long.' };
+  saveApiKey(store, text);
+  await restartStack();
+  const cfg = injectDesktopConfig();
+  await pushConfigToRenderer();
+  return { ok: true, hasKey: Boolean(loadApiKey(store)), cfg };
+});
+
 ipcMain.handle('motiq:save-first-run', async (_e, payload) => {
   if (payload?.xaiApiKey) saveApiKey(store, payload.xaiApiKey);
   if (payload?.backend) store.set('backend', payload.backend === 'mock' ? 'mock' : 'robodk_sim');

@@ -30,6 +30,7 @@ declare global {
       getStatus?: () => Promise<string>;
       restartServices?: () => Promise<{ ok: boolean }>;
       setBackend?: (backend: 'mock' | 'robodk_sim') => Promise<{ ok: boolean; backend?: string; error?: string }>;
+      setApiKey?: (value: string) => Promise<{ ok: boolean; hasKey?: boolean; error?: string; cfg?: DesktopCfg }>;
     };
   }
 }
@@ -56,6 +57,19 @@ export function isMotiqDesktop(): boolean {
 
 export function desktopBackend(): string {
   return desktopEnv('MOTIQ_BACKEND');
+}
+
+export function voiceKeyStatus(hasKey: boolean): string {
+  return hasKey ? 'Voice key saved' : 'No voice key';
+}
+
+/** Settings copy when the arm list has not answered. Never a shell command or a port. */
+export function chooserMissingHint(desktop: boolean): string {
+  return desktop ? 'Arm list is still starting.' : 'The arm list is not running.';
+}
+
+export function hardwareHint(desktop: boolean): string {
+  return desktop ? 'Pick the arm. Mock runs here. RoboDK checks the move.' : 'Pick the arm and the simulation.';
 }
 
 // The desktop app owns the local stack. Returns false in a browser with no Electron shell.
