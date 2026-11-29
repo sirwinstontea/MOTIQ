@@ -5,6 +5,7 @@
 // Unknown values (tool length, container wall height, masses, camera mount) are never invented: lengths/heights are
 // scanned over a plausible range, the rest become conditions or "information needed".
 // Not a safety approval and not task correctness. Pure TypeScript, no React Native imports.
+import { isTemplateArm } from '../lib/activeArm';
 import { fk, ik, makePose, M3, Pose, rad } from '../robot/kinematics';
 import type { DryRun } from './dryrun';
 import { deviceOf, primitivesOf } from './index';
@@ -1174,9 +1175,40 @@ function checkTiming(ctx: Ctx, run: DryRun | null) {
   );
 }
 
-/** Hardware capability check for an arm skill; null for skills that don't run on the arm. */
+export function hardwareCheckHint(model: string | null | undefined): string {
+  if (!isTemplateArm(model)) return 'This UR5e cell check does not apply. RoboDK checks this arm.';
+  return 'Can this UR5e cell run the skill? It checks reach, joint limits, the tool, payload, and the camera.';
+}
+
+/** Hardware capability check for an arm skill; null for skills that don't run on the arm.
+ *  The numbers are the event UR5e cell. Another arm is not failed against that cell. */
 export function checkHardware(doc: SkillDoc, run: DryRun | null, tool: ToolProfile = CELL_TOOL): HardwareReport | null {
   if (deviceOf(doc) !== 'arm') return null;
+  if (doc.robot?.model && !isTemplateArm(doc.robot.model)) {
+    const name = doc.robot.model.trim();
+    return {
+      verdict: 'yes',
+      detail: 'feasible_with_conditions',
+      summary: `This check is for the UR5e cell. RoboDK checks ${name}.`,
+      robot: name,
+      tool: tool.name,
+      camera: 'the camera on this computer',
+      steps: doc.steps.map((s, i) => ({
+        index: i,
+        id: s.id,
+        action: s.action,
+        target: s.target,
+        status: 'info' as Status,
+        findings: [{ check: 'robot_claims', status: 'info' as Status, message: 'RoboDK checks this arm.' }],
+      })),
+      global: [],
+      blockers: [],
+      conditions: ['RoboDK checks reach and the cell'],
+      needs: [],
+      assumptions: [],
+      metrics: {},
+    };
+  }
   const ctx: Ctx = {
     doc,
     objs: objectsOf(doc),

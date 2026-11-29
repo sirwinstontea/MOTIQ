@@ -6,6 +6,7 @@ import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal 
 import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, simPlaceName, simRunLabel, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
+import { checkHardware } from '../src/skills/hardware';
 import { makeSkill, validateSkill } from '../src/skills/index';
 
 let failed = 0;
@@ -167,6 +168,20 @@ check('synthetic desktop leaves the camera off', () => {
   assert.equal(cameraStartsOn(true, 'off', 'webcam'), false);
   assert.equal(cameraStartsOn(true, 'on', 'synthetic'), true);
   assert.equal(cameraStartsOn(false, null, 'synthetic'), true);
+});
+
+check('another arm is not failed as the UR5e cell', () => {
+  const step = {
+    id: 'step_001',
+    action: 'VISIT' as const,
+    primitive_sequence: [{ primitive: 'MOVE_TO_POSE', parameters: { x: 0.3, y: 0, z: 0.2 } }],
+  };
+  const other = checkHardware(makeSkill({ id: 'hw-x', name: 'x', description: 'x', device: 'arm', icon: 'flash-outline', steps: [step], robotModel: 'UFACTORY xArm5' }), null);
+  assert.equal(other?.verdict, 'yes');
+  assert.equal(other?.blockers.length, 0);
+  assert.match(other?.summary ?? '', /RoboDK/);
+  const ur = checkHardware(makeSkill({ id: 'hw-ur', name: 'u', description: 'u', device: 'arm', icon: 'flash-outline', steps: [step], robotModel: 'Universal Robots UR5e' }), null);
+  assert.equal(ur?.robot, 'Universal Robots UR5e');
 });
 
 check('speed and the sketch name the selected arm', () => {
