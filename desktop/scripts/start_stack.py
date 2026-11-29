@@ -79,6 +79,26 @@ def vision_fps(mode: str) -> float | None:
     return None
 
 
+def desktop_vision_flags(mode: str, backend: str) -> list[str]:
+    """Flags for the desktop vision process.
+
+    The camera loop stays stopped until a client asks for a frame. Synthetic and mock
+    use the color tracker so torch is not loaded.
+    """
+    flags = ["--idle"]
+    fps = vision_fps(mode)
+    if fps is not None:
+        flags += ["--fps", str(fps)]
+    if backend == "mock" or mode == "synthetic" or os.environ.get("EYES_MOCK") == "1":
+        flags += [
+            "--mock-tracker",
+            "--color-labels",
+            "rosso=vite_arancione,blu=secchio_blu,verde=anello_verde,bianco=tappo_bianco,"
+            "arancione=vite_arancione",
+        ]
+    return flags
+
+
 def child_exit_action(name: str, restarts: int) -> str:
     """shutdown the stack, restart this service, or leave it stopped."""
     if name in CRITICAL:
@@ -295,18 +315,7 @@ def main() -> int:
             "--mode",
             VISION_MODE,
         ]
-        fps = vision_fps(VISION_MODE)
-        if fps is not None:
-            vision_argv += ["--fps", str(fps)]
-        # Mock / synthetic stacks have no RealSense feed; color mock-tracker maps painted blobs
-        # to demo class labels so /state/arm is non-empty for teach and UI previews.
-        if BACKEND == "mock" or VISION_MODE == "synthetic" or os.environ.get("EYES_MOCK") == "1":
-            vision_argv += [
-                "--mock-tracker",
-                "--color-labels",
-                "rosso=vite_arancione,blu=secchio_blu,verde=anello_verde,bianco=tappo_bianco,"
-                "arancione=vite_arancione",
-            ]
+        vision_argv += desktop_vision_flags(VISION_MODE, BACKEND)
         spawn("vision", vision_argv, CV)
         vision_url = f"http://127.0.0.1:{VISION_PORT}"
         teach = CV_APP / "teach_server.py"

@@ -46,6 +46,12 @@ assert "URSim" in sim_mode.simulation_label(True, "UR5e", True)
 assert ss.vision_fps("synthetic") == 4.0
 assert ss.vision_fps("webcam") is None
 assert ss.vision_fps("realsense") is None
+synthetic = ss.desktop_vision_flags("synthetic", "mock")
+assert synthetic[0] == "--idle"
+assert "--fps" in synthetic and "4.0" in synthetic
+assert "--mock-tracker" in synthetic
+webcam = ss.desktop_vision_flags("webcam", "robodk_sim")
+assert webcam == ["--idle"]
 assert ss.restarts_after_exit(2, 1.0) == 2
 assert ss.restarts_after_exit(2, 30.0) == 0
 

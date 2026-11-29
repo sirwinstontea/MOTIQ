@@ -469,7 +469,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
             print(f"[Pipeline] Sorgente 'webcam' (PC webcam {args.webcam_device}) aggiunta con doppio modello attivo!")
         except Exception as exc:
             print(f"[Pipeline] Avviso: impossibile avviare sorgente 'webcam': {exc}")
-    pipeline.start()
+    # Desktop passes --idle. Frames are produced when a client asks, not in a loop
+    # that runs while the camera tab is closed.
+    if not args.idle:
+        pipeline.start()
     app = create_app(pipeline)
     try:
         uvicorn.run(app, host=args.host, port=args.port)
@@ -532,6 +535,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--dog-target", default=None, help="Camera del cane (indice o stream). Senza: solo 'arm'")
     p_run.add_argument("--calibration", default="data/calibration/calibration_arm.json")
     p_run.add_argument("--fps", type=float, default=25.0)
+    p_run.add_argument("--idle", action="store_true",
+                       help="Do not run the camera loop until a client asks for a frame")
     p_run.add_argument("--host", default="0.0.0.0")
     p_run.add_argument("--port", type=int, default=8000)
     p_run.add_argument("--mock-tracker", action="store_true", default=None)
