@@ -321,6 +321,20 @@ ipcMain.handle('motiq:get-config', () => ({
 
 ipcMain.handle('motiq:get-status', () => statusText);
 
+ipcMain.handle('motiq:restart-services', async () => {
+  await restartStack();
+  return { ok: true };
+});
+
+ipcMain.handle('motiq:set-backend', async (_e, backend) => {
+  const next = backend === 'mock' || backend === 'robodk_sim' ? backend : '';
+  if (!next) return { ok: false, error: 'backend must be mock or robodk_sim' };
+  store.set('backend', next);
+  await restartStack();
+  await pushConfigToRenderer();
+  return { ok: true, backend: next };
+});
+
 ipcMain.handle('motiq:save-first-run', async (_e, payload) => {
   if (payload?.xaiApiKey) saveApiKey(store, payload.xaiApiKey);
   if (payload?.backend) store.set('backend', payload.backend === 'mock' ? 'mock' : 'robodk_sim');

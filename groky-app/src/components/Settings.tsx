@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import env from '../lib/config';
+import { restartDesktopServices } from '../lib/desktopConfig';
 import {
   fetchChooserState,
   getChooserUrl,
@@ -105,8 +106,16 @@ export default function Settings({ open, onClose }: Props) {
     try {
       const st = await selectChooserRobot(id);
       setState(st);
+      const ready = st.report?.status === 'READY';
+      const restarted = ready ? await restartDesktopServices() : false;
       const label = st.report?.label || st.report?.status || 'updated';
-      setMsg(`Active arm: ${id} · ${label}. Restart the controller + bridge on the PC to apply.`);
+      setMsg(
+        ready
+          ? restarted
+            ? `${label} is the active arm.`
+            : `${label} saved. Restart Motiq to apply.`
+          : `${id} is not ready yet.`,
+      );
     } catch (e: any) {
       setErr(String(e?.message ?? e));
     } finally {
@@ -121,7 +130,18 @@ export default function Settings({ open, onClose }: Props) {
     try {
       const st = await patchChooserHardware({ backend });
       setState(st);
-      setMsg(`Backend: ${backend}. Restart the controller + bridge on the PC to apply.`);
+      const ready = st.report?.status === 'READY';
+      const desk = typeof window !== 'undefined' ? window.motiqDesktop : undefined;
+      if (ready && desk?.setBackend && (backend === 'mock' || backend === 'robodk_sim')) {
+        await desk.setBackend(backend);
+        setMsg(backend === 'mock' ? 'Mock simulation.' : 'RoboDK simulation.');
+      } else if (ready && (await restartDesktopServices())) {
+        setMsg(backend === 'mock' ? 'Mock simulation.' : 'RoboDK simulation.');
+      } else if (ready) {
+        setMsg('Saved. Restart Motiq to apply.');
+      } else {
+        setMsg('That setup is not ready yet.');
+      }
     } catch (e: any) {
       setErr(String(e?.message ?? e));
     } finally {

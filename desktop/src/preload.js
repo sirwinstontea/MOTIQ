@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('motiqDesktop', {
   getConfig: () => ipcRenderer.invoke('motiq:get-config'),
   getStatus: () => ipcRenderer.invoke('motiq:get-status'),
+  restartServices: () => ipcRenderer.invoke('motiq:restart-services'),
+  setBackend: (backend) => ipcRenderer.invoke('motiq:set-backend', backend),
   saveFirstRun: (payload) => ipcRenderer.invoke('motiq:save-first-run', payload),
   pickRobotFile: () => ipcRenderer.invoke('motiq:pick-robot-file'),
   openExternal: (url) => ipcRenderer.invoke('motiq:open-external', url),

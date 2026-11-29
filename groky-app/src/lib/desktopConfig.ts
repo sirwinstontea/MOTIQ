@@ -28,6 +28,8 @@ declare global {
       ensureTrainingPack?: () => Promise<{ ok: boolean; already?: boolean; error?: string }>;
       onStatus?: (fn: (text: string) => void) => () => void;
       getStatus?: () => Promise<string>;
+      restartServices?: () => Promise<{ ok: boolean }>;
+      setBackend?: (backend: 'mock' | 'robodk_sim') => Promise<{ ok: boolean; backend?: string; error?: string }>;
     };
   }
 }
@@ -44,6 +46,18 @@ export function isMotiqDesktop(): boolean {
 
 export function desktopBackend(): string {
   return desktopEnv('MOTIQ_BACKEND');
+}
+
+// The desktop app owns the local stack. Returns false in a browser with no Electron shell.
+export async function restartDesktopServices(): Promise<boolean> {
+  try {
+    const desk = typeof window !== 'undefined' ? window.motiqDesktop : undefined;
+    if (!desk?.restartServices) return false;
+    await desk.restartServices();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function desktopEnv(key: keyof DesktopCfg): string {

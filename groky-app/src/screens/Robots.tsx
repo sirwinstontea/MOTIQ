@@ -8,6 +8,7 @@ import { Button, IconButton, IconChip, Pill, Slider } from '../components/ui';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import env from '../lib/config';
+import { restartDesktopServices } from '../lib/desktopConfig';
 import { ARM_ID_RE, CatalogArm, NewArm, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
 
 type ToolLine = Extract<Line, { kind: 'tool' }>;
@@ -120,10 +121,13 @@ function ArmCatalog() {
     if (r.ok) {
       setArms(r.robots);
       const blocked = r.report?.status !== 'READY';
+      const restarted = blocked ? false : await restartDesktopServices();
       setMsg({
         text: blocked
-          ? `${a.id} selected but BLOCKED: ${r.report.blockers.map((b) => b.message).join('; ')}`
-          : `${a.id} selected. Restart the stack (run_all.sh) to use it.`,
+          ? `${a.id} is not ready: ${r.report.blockers.map((b) => b.message).join('; ')}`
+          : restarted
+            ? `${a.model} is the active arm.`
+            : `${a.model} saved. Restart Motiq to apply.`,
         bad: blocked,
       });
     } else setMsg({ text: r.message, bad: true });
@@ -145,7 +149,7 @@ function ArmCatalog() {
         />
       </View>
       <Text style={s.speedHint}>
-        One active arm per controller. Changes rewrite the config files (simulation only) and apply after a restart.
+        One arm at a time. A ready arm restarts the simulation.
       </Text>
 
       {error && <Text style={[s.speedHint, { color: c.bad }]}>{error}</Text>}
