@@ -61,7 +61,7 @@ npm run dist:mac     # .dmg
 npm run dist:linux   # AppImage
 ```
 
-CI: push a `v*` tag to publish installers, or run **Actions → Desktop release → Run workflow** for a smoke build (artifacts only; leave Publish unchecked).
+CI: push a `v*` tag to publish installers, or run **Actions → Desktop release → Run workflow** for a smoke build (artifacts only; leave Publish unchecked). Packaged apps check GitHub Releases for updates via `electron-updater` (unsigned builds may still need OS trust to install).
 
 Installer does not leave training notebooks or Metro on the machine. Packaged trees **exclude** `.env` / `.env.*` and **exclude** `.venv` (venvs are not relocatable). On first packaged launch Motiq downloads a pinned **python-build-standalone** CPython into `userData/runtime` and bootstraps slim packages (no torch). The desktop stack binds vision, teach, chooser, controller and bridge to **127.0.0.1** only; quitting Motiq waits for those processes to exit.
 

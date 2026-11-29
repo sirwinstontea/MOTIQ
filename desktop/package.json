@@ -19,6 +19,13 @@
     "appId": "com.motiq.desktop",
     "productName": "MOTIQ",
     "copyright": "Copyright © MOTIQ",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "sirwinstontea",
+        "repo": "MOTIQ"
+      }
+    ],
     "directories": {
       "output": "dist",
       "buildResources": "assets"
@@ -131,6 +138,7 @@
     "@fontsource/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "electron-store": "^8.2.0",
+    "electron-updater": "^6.3.9",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-native-safe-area-context": "^5.11.1",

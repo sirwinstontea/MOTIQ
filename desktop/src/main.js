@@ -352,10 +352,31 @@ ipcMain.handle('motiq:export-diagnostics', async () => {
 
 let quitting = false;
 
+function setupAutoUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    // Unsigned builds still check GitHub Releases; install may need user confirmation / OS trust.
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoDownload = false;
+    autoUpdater.on('update-available', (info) => {
+      setStatus(`Update available: ${info.version}`);
+    });
+    autoUpdater.on('error', (err) => {
+      console.warn('[updater]', err && err.message ? err.message : err);
+    });
+    autoUpdater.checkForUpdates().catch((err) => {
+      console.warn('[updater] check skipped', err && err.message ? err.message : err);
+    });
+  } catch (err) {
+    console.warn('[updater] not available', err && err.message ? err.message : err);
+  }
+}
+
 app.whenReady().then(async () => {
   await ensurePorts();
   await startStack();
   await createWindow();
+  setupAutoUpdater();
   app.on('activate', () => {
     startStack();
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
