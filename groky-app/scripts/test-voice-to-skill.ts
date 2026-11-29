@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
-import { cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
+import { armMissingHint, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import env from '../src/lib/config';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
@@ -290,6 +290,21 @@ check('desktop ignores a voice key baked into the page', () => {
     else process.env.EXPO_PUBLIC_XAI_API_KEY = prev;
     (globalThis as { window?: unknown }).window = prevWindow;
   }
+});
+
+check('desktop errors do not name a shell command', () => {
+  const lines = [
+    teachMissingHint(true),
+    teachMissingTitle(true),
+    cameraMissingHint(true),
+    voiceKeyMissingHint(true),
+    armMissingHint(true),
+  ];
+  for (const line of lines) {
+    assert.equal(/python|npm |npx |run\.py|EXPO_PUBLIC|\.env|0\.0\.0\.0/.test(line), false, line);
+  }
+  assert.match(teachMissingHint(true), /still starting/);
+  assert.equal(/python|run\.py/.test(teachMissingHint(false)), false);
 });
 
 check('desktop settings never tell the user to start a server', () => {

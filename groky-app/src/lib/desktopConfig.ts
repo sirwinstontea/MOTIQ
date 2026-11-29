@@ -80,6 +80,27 @@ export function hardwareHint(desktop: boolean): string {
   return desktop ? 'Pick the arm. Mock runs here. RoboDK checks the move.' : 'Pick the arm and the simulation.';
 }
 
+/** Shown when Show Motion cannot reach teach. No shell command, port, or env var. */
+export function teachMissingHint(desktop: boolean): string {
+  return desktop ? 'Teach is still starting.' : 'Teach is not running.';
+}
+
+export function teachMissingTitle(desktop: boolean): string {
+  return desktop ? 'Show Motion is not ready yet' : 'Show Motion needs teach';
+}
+
+export function cameraMissingHint(desktop: boolean): string {
+  return desktop ? 'The camera is still starting.' : 'The camera is not running.';
+}
+
+export function voiceKeyMissingHint(desktop: boolean): string {
+  return desktop ? 'Add a voice key in Settings.' : 'No voice key is set.';
+}
+
+export function armMissingHint(desktop: boolean): string {
+  return desktop ? 'The arm is still starting.' : 'The arm is not connected.';
+}
+
 // The desktop app owns the local stack. Returns false in a browser with no Electron shell.
 export async function restartDesktopServices(): Promise<boolean> {
   try {

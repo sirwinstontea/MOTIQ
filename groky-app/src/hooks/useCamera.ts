@@ -7,7 +7,7 @@ import { setArmLooker } from '../robot/runtime';
 import type { SkillDoc } from '../skills';
 import { skillFromRecording, teachReady } from '../skills/fromVision';
 import { armSimKnown, devices } from '../devices';
-import { cameraStartsOn, desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
+import { cameraStartsOn, desktopBackend, isMotiqDesktop, teachMissingHint, teachMissingTitle } from '../lib/desktopConfig';
 import { learnedSkillRunsNow } from '../lib/simStack';
 import { useNotify } from './useNotify';
 import type { Voice } from './useVoice';
@@ -129,8 +129,8 @@ export function useCamera(
     if (!teachReady()) {
       notify({
         kind: 'bad',
-        title: 'Show Motion needs the teach server',
-        body: 'Run: python computer-vision-to-app/run.py all, then restart the app.',
+        title: teachMissingTitle(isMotiqDesktop()),
+        body: teachMissingHint(isMotiqDesktop()),
       });
       return;
     }

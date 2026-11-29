@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { FileSystemUploadType, uploadAsync } from 'expo-file-system/legacy';
 import env from '../lib/config';
+import { cameraMissingHint, isMotiqDesktop, teachMissingHint } from '../lib/desktopConfig';
 import type { Recording } from '../lib/recorder';
 import { generateSkill, Generated } from './generate';
 
@@ -126,12 +127,13 @@ async function fetchFrame(source: string, signal?: AbortSignal): Promise<FramePa
 export const visionReady = () => !!env.visionServer;
 
 export async function visionHealthy(): Promise<string | null> {
-  if (!env.visionServer) return 'No vision server set (EXPO_PUBLIC_VISION_SERVER).';
+  const desktop = isMotiqDesktop();
+  if (!env.visionServer) return cameraMissingHint(desktop);
   try {
     const r = await fetch(`${env.visionServer}/health`);
-    return r.ok ? null : `Vision server answered ${r.status}.`;
+    return r.ok ? null : cameraMissingHint(desktop);
   } catch {
-    return `Can't reach the vision server at ${env.visionServer}.`;
+    return cameraMissingHint(desktop);
   }
 }
 
@@ -238,7 +240,7 @@ export type PickedVideo = { uri: string; file?: Blob; mimeType?: string | null; 
 // `fileUri` (phone/tablet): the recorded file is streamed from disk by expo-file-system. React Native's fetch can't
 // send a Blob body on Android (the server got bytes that weren't the video: "video non leggibile").
 async function teach(path: string, init: RequestInit, note: string, source: Record<string, unknown>, fileUri?: string) {
-  if (!env.teachServer) throw new Error('No teach server set (EXPO_PUBLIC_TEACH_SERVER). Run computer-vision-to-app/run.py all.');
+  if (!env.teachServer) throw new Error(teachMissingHint(isMotiqDesktop()));
   const url = `${env.teachServer}${path}`;
   let status: number;
   let text: string;

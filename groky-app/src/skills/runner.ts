@@ -4,6 +4,7 @@ import { armPhysical, armSend, bridgeIsSim, devices, runTool, setArmTargetReal, 
 import { armState, armWorld, detect, runArm, setWorld, syncArmFromBridge, verify } from '../robot/runtime';
 import { worldFromEnv } from '../robot/arm';
 import { verifyCheck } from './dryrun';
+import { armMissingHint, isMotiqDesktop } from '../lib/desktopConfig';
 import { armOpts, CELL_OBJECTS, deviceOf, physicalArmProblems, physicalBlock, touchSimSequence } from './index';
 import type { PrimitiveCall, SkillDoc, SkillStep } from './schema';
 
@@ -47,7 +48,7 @@ async function runSkillOn(
 ): Promise<{ ok: boolean; state: 'done' | 'failed' | 'stopped'; error?: string; results: StepResult[] }> {
   const device = deviceOf(doc);
   if ((target === 'real' || target === 'robot') && !devices[device].url)
-    return { ok: false, state: 'failed', error: 'no arm bridge connected (EXPO_PUBLIC_ARM_URL)', results: [] };
+    return { ok: false, state: 'failed', error: armMissingHint(isMotiqDesktop()), results: [] };
   const real = target === 'sim' ? false : !!devices[device].url;
   // 'robot' = the physical arm: the real-robot approval applies even though the bridge runs SIM=1
   const blocked = physicalBlock(doc, real, real && bridgeIsSim(device) && target !== 'robot');

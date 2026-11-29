@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import env from '../lib/config';
+import { isMotiqDesktop, voiceKeyMissingHint } from '../lib/desktopConfig';
 import { xaiFetch } from '../lib/xai';
 
 export async function getToken(): Promise<string> {
@@ -36,5 +37,5 @@ export async function getToken(): Promise<string> {
     }
     return env.xaiKey;
   }
-  throw new Error('No EXPO_PUBLIC_TOKEN_URL or EXPO_PUBLIC_XAI_API_KEY in .env');
+  throw new Error(voiceKeyMissingHint(isMotiqDesktop()));
 }
