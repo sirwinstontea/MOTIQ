@@ -60,7 +60,7 @@ from vision.planner.schemas import VideoTokens  # noqa: E402
 import cv_teach  # noqa: E402  (computer-vision-to-app/cv_teach.py)
 
 GROK = GrokClient.from_env()  # MockGrok when there is no key (GROK_MOCK=1 forces it)
-cv_teach.warm_up(lambda k, m: print(f"[{k}] {m}", flush=True))
+# YOLO-World loads on the first demonstration, not when the desktop app opens.
 LOCK = threading.Lock()  # one video at a time: tokenizing is heavy and calls Grok
 
 

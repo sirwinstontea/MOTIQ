@@ -218,6 +218,11 @@ def test_local_verification_pick_and_place():
     assert res_place.arrived_at_destination is True
 
 
+def test_mock_tracker_skips_open_vocab():
+    node = EyePipeline().add_source("arm", mode="synthetic", use_mock_tracker=True)
+    assert node.open_vocab is None
+
+
 def test_integration_with_grok_voice_tools(monkeypatch):
     monkeypatch.setenv("GROK_MOCK", "1")
     pipeline = EyePipeline()

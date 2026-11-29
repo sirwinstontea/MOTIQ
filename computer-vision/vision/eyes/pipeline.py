@@ -11,6 +11,7 @@ Unisce:
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections import deque
@@ -210,21 +211,24 @@ class EyePipeline:
             calibrator = ArmCalibrator()
 
         open_vocab = None
-        try:
-            import os
-            from pathlib import Path as _P
-            from ..grok.open_vocab import DESK_CLASSES, OpenVocab, load_vocab
-            world_conf = float(os.getenv("WORLD_CONF", "0.2"))
-            open_vocab = OpenVocab(conf=world_conf, base=DESK_CLASSES)
-            # User-registered objects (Motiq Objects wizard / robot-chooser set-objects)
-            vocab_path = _P(__file__).resolve().parents[2] / "logs" / "vocab.json"
-            user_vocab = load_vocab(vocab_path)
-            if user_vocab:
-                open_vocab.set_classes(list(user_vocab.keys()))
-                print(f"[Pipeline] YOLO-World: loaded {len(user_vocab)} user class(es) from {vocab_path.name}")
-            print(f"[Pipeline] YOLO-World (OpenVocab) inizializzato per '{source}' con {len(DESK_CLASSES)} classi base.")
-        except Exception as exc:
-            print(f"[Pipeline] Avviso: OpenVocab non disponibile per '{source}': {exc}")
+        # The color mock tracker is the light path (synthetic / mock). YOLO-World stays
+        # unloaded until a live camera source needs open-vocabulary detection.
+        mock_tracker = use_mock_tracker if use_mock_tracker is not None else os.getenv("EYES_MOCK", "0") == "1"
+        if not mock_tracker:
+            try:
+                from pathlib import Path as _P
+                from ..grok.open_vocab import DESK_CLASSES, OpenVocab, load_vocab
+                world_conf = float(os.getenv("WORLD_CONF", "0.2"))
+                open_vocab = OpenVocab(conf=world_conf, base=DESK_CLASSES)
+                # User-registered objects (Motiq Objects wizard / robot-chooser set-objects)
+                vocab_path = _P(__file__).resolve().parents[2] / "logs" / "vocab.json"
+                user_vocab = load_vocab(vocab_path)
+                if user_vocab:
+                    open_vocab.set_classes(list(user_vocab.keys()))
+                    print(f"[Pipeline] YOLO-World: loaded {len(user_vocab)} user class(es) from {vocab_path.name}")
+                print(f"[Pipeline] YOLO-World (OpenVocab) inizializzato per '{source}' con {len(DESK_CLASSES)} classi base.")
+            except Exception as exc:
+                print(f"[Pipeline] Avviso: OpenVocab non disponibile per '{source}': {exc}")
 
         calib_fn = calibrator.compute_object_coords if (calibrator and source == "arm") else None
         tracker = ObjectTracker(
