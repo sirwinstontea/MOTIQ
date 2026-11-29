@@ -7,7 +7,7 @@ Windows/macOS release runners or a clean VM.
 ## Proven on `cursor/desktop-vision-p2-5773`
 
 - Electron desktop UI builds with Vite (`npm run build:web`)
-- Desktop CI must show the packaged ready line and the voice/video step. A log line that only contains `--backend mock` is not ready.
+- Desktop CI on `2dcddb2` (GitHub run 46298157567): packaged AppImage startup, voice → skill.json, video → skill.json, and mock `pick_and_place` all SUCCEEDED. The ready line must be `ready  bridge=http://127.0.0.1:<port>`. `--backend mock` in a launch command is not enough.
 - First-run wizard is **3 screens**: API key → camera → arm
 - Settings contains **Objects** and **Improve accuracy**
 - Voice → `skill.json` → simulated execution verified
