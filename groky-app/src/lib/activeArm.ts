@@ -21,7 +21,17 @@ export function activeArmModel(): string | null {
   return current;
 }
 
+export function armSpeedHint(): string {
+  return "Percent of this arm's maximum speed";
+}
+
 // No catalog reply yet, or the template UR5e: the on-screen sketch is the right check.
+
+export function sketchDisclaimer(model: string | null | undefined): string {
+  if (isTemplateArm(model)) return '2D sketch of the UR5e reach check. No collision checking.';
+  return '2D sketch. RoboDK checks reach for this arm. No collision checking.';
+}
+
 export function isTemplateArm(model: string | null | undefined): boolean {
   const name = (model ?? '').trim();
   if (!name) return true;

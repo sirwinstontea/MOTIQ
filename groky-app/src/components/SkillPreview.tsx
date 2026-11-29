@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ARM, ArmFrame, buildTimeline, H, Pt, Timeline, W } from '../preview/scene';
+import { sketchDisclaimer } from '../lib/activeArm';
 import type { SkillDoc } from '../skills';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { IconButton } from './ui';
@@ -138,7 +139,7 @@ export default function SkillPreview({ skill, autoPlay = true }: Props) {
       </View>
 
       <Text style={s.disclaimer}>
-        Replays the UR5e model&apos;s dry run (limits, reach, singularities) in a 2D sketch. No collision checking.
+        {sketchDisclaimer(skill.robot?.model)}
       </Text>
     </View>
   );

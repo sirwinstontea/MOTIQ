@@ -8,7 +8,7 @@ import { Button, IconButton, IconChip, Pill, Slider } from '../components/ui';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import env from '../lib/config';
-import { armLabel, rememberActiveArm } from '../lib/activeArm';
+import { armLabel, armSpeedHint, rememberActiveArm } from '../lib/activeArm';
 import { restartDesktopServices } from '../lib/desktopConfig';
 import { ARM_ID_RE, CatalogArm, NewArm, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
 
@@ -372,7 +372,7 @@ function Card({ id, lines }: { id: DeviceId; lines: Line[] }) {
 const PRESETS = [10, 25, 50, 100];
 const STEP = 5;
 
-// arm speed as % of the UR5e maximums (default 10). The controller applies it from the next task
+// arm speed as a percent of this arm's maximum (default 10). The controller applies it from the next task
 // and refuses changes while a task is moving.
 function ArmSpeed({ online, busy }: { online: boolean; busy: boolean }) {
   const { c } = useTheme();
@@ -464,7 +464,7 @@ function ArmSpeed({ online, busy }: { online: boolean; busy: boolean }) {
         ))}
       </View>
       <Text style={[s.speedHint, msg?.bad && { color: c.bad }]}>
-        {busy ? 'task running - change the speed when it finishes' : (msg?.text ?? '% of the UR5e maximum speed')}
+        {busy ? 'task running - change the speed when it finishes' : (msg?.text ?? armSpeedHint())}
       </Text>
     </View>
   );

@@ -2,7 +2,7 @@
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
-import { armLabel, isTemplateArm, sketchRefusal } from '../src/lib/activeArm';
+import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, simPlaceName, simRunLabel, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
@@ -167,6 +167,13 @@ check('synthetic desktop leaves the camera off', () => {
   assert.equal(cameraStartsOn(true, 'off', 'webcam'), false);
   assert.equal(cameraStartsOn(true, 'on', 'synthetic'), true);
   assert.equal(cameraStartsOn(false, null, 'synthetic'), true);
+});
+
+check('speed and the sketch name the selected arm', () => {
+  assert.equal(/ur5e/i.test(armSpeedHint()), false);
+  assert.match(sketchDisclaimer('Universal Robots UR5e'), /UR5e/);
+  assert.match(sketchDisclaimer('UFACTORY xArm5'), /RoboDK/);
+  assert.equal(/UR5e/.test(sketchDisclaimer('UFACTORY xArm5')), false);
 });
 
 check('a mock run is not labeled RoboDK or a tablet', () => {

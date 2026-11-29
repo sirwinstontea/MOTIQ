@@ -15,6 +15,9 @@ assert ss.child_exit_action("teach", 0) == "restart"
 assert ss.child_exit_action("teach", 1) == "restart"
 assert ss.child_exit_action("vision", 2) == "leave"
 assert ss.child_exit_action("chooser", 2) == "leave"
+assert ss.vision_fps("synthetic") == 4.0
+assert ss.vision_fps("webcam") is None
+assert ss.vision_fps("realsense") is None
 assert ss.restarts_after_exit(2, 1.0) == 2
 assert ss.restarts_after_exit(2, 30.0) == 0
 

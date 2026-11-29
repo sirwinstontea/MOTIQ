@@ -72,6 +72,13 @@ def restarts_after_exit(previous: int, lived_s: float, healthy_after: float = HE
     return previous
 
 
+def vision_fps(mode: str) -> float | None:
+    """Synthetic frames are a preview, not a live camera. 4 fps instead of 25."""
+    if mode == "synthetic":
+        return 4.0
+    return None
+
+
 def child_exit_action(name: str, restarts: int) -> str:
     """shutdown the stack, restart this service, or leave it stopped."""
     if name in CRITICAL:
@@ -192,6 +199,9 @@ def main() -> int:
             "--mode",
             VISION_MODE,
         ]
+        fps = vision_fps(VISION_MODE)
+        if fps is not None:
+            vision_argv += ["--fps", str(fps)]
         # Mock / synthetic stacks have no RealSense feed; color mock-tracker maps painted blobs
         # to demo class labels so /state/arm is non-empty for teach and UI previews.
         if BACKEND == "mock" or VISION_MODE == "synthetic" or os.environ.get("EYES_MOCK") == "1":
