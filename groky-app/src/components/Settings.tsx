@@ -23,6 +23,7 @@ import {
   type ChooserRobot,
   type ChooserState,
 } from '../lib/chooser';
+import { isMotiqDesktop } from '../lib/desktopConfig';
 import { setFullAccess, useFullAccess } from '../lib/fullAccess';
 import { devices } from '../devices';
 import { Colors, Mode, radius, shadowFloat, type, useStyles, useTheme } from '../theme';
@@ -47,6 +48,7 @@ export default function Settings({ open, onClose }: Props) {
   const { c, mode, setMode } = useTheme();
   const s = useStyles(makeStyles);
   const mobile = useWindowDimensions().width < 641;
+  const desktop = isMotiqDesktop();
   const auth = env.tokenUrl ? 'token server' : env.xaiProxy ? 'MOTIQ (key kept on this PC)' : env.xaiKey ? 'api key (dev)' : 'not set';
   const full = useFullAccess();
 
@@ -182,7 +184,11 @@ export default function Settings({ open, onClose }: Props) {
             {Object.values(devices).map((d, i, all) => (
               <Row key={d.label} label={d.label} value={d.url || 'simulated'} last={i === all.length - 1} />
             ))}
-            <Text style={s.hint}>Edit .env and restart Expo to change bridge / vision URLs.</Text>
+            <Text style={s.hint}>
+              {desktop
+                ? 'Desktop loopback URLs are injected by Motiq at startup. Restart Motiq after changing the local stack.'
+                : 'Edit .env and restart the dev app to change bridge / vision URLs.'}
+            </Text>
 
             <Text style={s.overline}>Objects</Text>
             <Text style={s.sectionHint}>
