@@ -22,6 +22,11 @@ declare global {
       saveFirstRun: (p: { xaiApiKey?: string; backend?: string; visionMode?: string }) => Promise<DesktopCfg>;
       pickRobotFile: () => Promise<string | null>;
       openExternal: (url: string) => Promise<void>;
+      exportDiagnostics?: () => Promise<string | null>;
+      trainingPackStatus?: () => Promise<{ installed: boolean }>;
+      ensureTrainingPack?: () => Promise<{ ok: boolean; already?: boolean; error?: string }>;
+      onStatus?: (fn: (text: string) => void) => () => void;
+      getStatus?: () => Promise<string>;
     };
   }
 }

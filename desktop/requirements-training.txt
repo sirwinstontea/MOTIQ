@@ -1,0 +1,6 @@
+# Optional training pack (P3). Installed into the relocatable runtime only when the user
+# chooses "Improve accuracy" — several GB (PyTorch + CUDA wheels when available).
+# Core Motiq runs without this; open-vocab YOLO-World is the default.
+torch>=2.2
+torchvision>=0.17
+ultralytics>=8.2

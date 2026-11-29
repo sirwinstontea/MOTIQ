@@ -107,6 +107,10 @@
       {
         "from": "requirements-runtime.txt",
         "to": "motiq/requirements-runtime.txt"
+      },
+      {
+        "from": "requirements-training.txt",
+        "to": "motiq/requirements-training.txt"
       }
     ],
     "asar": true,
@@ -117,8 +121,11 @@
       "signAndEditExecutable": false
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
       "artifactName": "MotiqSetup-${version}.${ext}"
     },

@@ -273,6 +273,51 @@ async function bootstrapRuntimePackages(python, motiqRoot, onStatus) {
   onStatus?.('Python packages ready');
 }
 
+function trainingMarker() {
+  return path.join(runtimeRoot(), '.training-ok');
+}
+
+function hasTrainingPack() {
+  return fs.existsSync(trainingMarker());
+}
+
+/**
+ * Optional PyTorch / Ultralytics pack (several GB). Only when the user starts training
+ * ("Improve accuracy"). Fail closed if the requirements file is missing.
+ * @param {string} python
+ * @param {string} motiqRoot
+ * @param {{ onStatus?: (s: string) => void }} [hooks]
+ */
+async function ensureTrainingPack(python, motiqRoot, hooks = {}) {
+  if (hasTrainingPack()) {
+    hooks.onStatus?.('Training pack already installed');
+    return { ok: true, already: true };
+  }
+  if (!python || !fs.existsSync(python)) {
+    throw new Error('Python runtime required before installing the training pack');
+  }
+  const reqCandidates = [
+    path.join(motiqRoot, 'requirements-training.txt'),
+    path.join(motiqRoot, 'desktop', 'requirements-training.txt'),
+  ];
+  const req = reqCandidates.find((p) => fs.existsSync(p));
+  if (!req) {
+    throw new Error('requirements-training.txt missing from the Motiq install');
+  }
+
+  hooks.onStatus?.('Downloading training pack (PyTorch)… this can take several minutes');
+  const pip = async (args) => run(python, ['-m', 'pip', ...args]);
+  await pip(['install', '--upgrade', 'pip', 'setuptools', 'wheel']);
+  await pip(['install', '-r', req]);
+
+  fs.writeFileSync(
+    trainingMarker(),
+    JSON.stringify({ at: new Date().toISOString(), req: path.basename(req) }, null, 2),
+  );
+  hooks.onStatus?.('Training pack ready');
+  return { ok: true, already: false };
+}
+
 module.exports = {
   runtimeRoot,
   bundledPython,
@@ -280,6 +325,8 @@ module.exports = {
   needsRuntimeDownload,
   ensureRuntime,
   bootstrapRuntimePackages,
+  hasTrainingPack,
+  ensureTrainingPack,
   pbsTriple,
   PBS_TAG,
   PBS_PY,

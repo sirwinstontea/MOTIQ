@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('motiqDesktop', {
   pickRobotFile: () => ipcRenderer.invoke('motiq:pick-robot-file'),
   openExternal: (url) => ipcRenderer.invoke('motiq:open-external', url),
   exportDiagnostics: () => ipcRenderer.invoke('motiq:export-diagnostics'),
+  trainingPackStatus: () => ipcRenderer.invoke('motiq:training-pack-status'),
+  ensureTrainingPack: () => ipcRenderer.invoke('motiq:ensure-training-pack'),
   onStatus: (fn) => {
     const handler = (_e, text) => fn(text);
     ipcRenderer.on('motiq:status', handler);

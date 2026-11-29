@@ -268,13 +268,13 @@ cd desktop && npm install && npm start
 # or build: npm run dist:win | dist:mac | dist:linux
 ```
 
-## Install
+## Download
 
-Use the Electron desktop app in [`desktop/`](desktop/README.md) — Discord-style installers (`MotiqSetup.exe`, `.dmg`, AppImage), a ≤3-screen first-run wizard, and a relocatable Python download on first launch. No Expo / Metro for end users.
+**[Get Motiq](https://github.com/sirwinstontea/MOTIQ/releases)** — `MotiqSetup.exe` (Windows, per-user, no admin), `.dmg` (macOS), or AppImage (Linux). Double-click, finish the ≤3-screen first-run wizard, talk or show a motion. No Expo / Metro / terminals for end users.
 
-| Way | Who it’s for | Needs |
+| Way | Who it is for | Needs |
 |---|---|---|
-| **Desktop installer** | End users on Windows / macOS / Linux | Download from [Releases](https://github.com/sirwinstontea/MOTIQ/releases), or build with `cd desktop && npm run dist:win` / `dist:mac` / `dist:linux`. Unsigned builds may warn on first launch. |
+| **Desktop installer** | End users | [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Unsigned builds may warn on first launch. |
 | **Desktop from a clone** | Developers | Node 22+; local Python venvs for unpackaged runs — see [`desktop/README.md`](desktop/README.md) |
 
 First-run asks for an API key, camera mode, and arm backend (default: RoboDK simulation). Everything else lives in Settings. Closing Motiq stops the local stack.

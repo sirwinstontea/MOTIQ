@@ -45,8 +45,14 @@ jobs:
             require('module')._cache[require.resolve('electron')] = {
               exports: { app: { getPath: () => '/tmp/motiq-ci-runtime' } },
             };
+            const fs = require('fs');
+            const path = require('path');
             const r = require('./src/runtime.js');
             if (!r.pbsTriple()) throw new Error('missing triple');
             if (r.PBS_TAG !== '20261124') throw new Error('unexpected tag');
-            console.log('runtime ok', r.pbsTriple(), r.PBS_PY);
+            if (typeof r.ensureTrainingPack !== 'function') throw new Error('missing ensureTrainingPack');
+            if (r.hasTrainingPack()) throw new Error('training pack should start absent');
+            const req = path.join(__dirname, 'requirements-training.txt');
+            if (!fs.existsSync(req)) throw new Error('requirements-training.txt missing');
+            console.log('runtime ok', r.pbsTriple(), r.PBS_PY, 'training_pack_api=ok');
           "

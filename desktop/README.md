@@ -50,20 +50,28 @@ BRIDGE_KEY=dev-secret-key BACKEND=mock VISION_MODE=synthetic \
 # Prefer BACKEND=mock when RoboDK is not installed; use robodk_sim when it is.
 ```
 
+## Download (Discord-style)
+
+1. Get the latest **MotiqSetup.exe** / **.dmg** / **AppImage** from [GitHub Releases](https://github.com/sirwinstontea/MOTIQ/releases).
+2. Double-click to install (Windows: per-user NSIS, no admin) and open Motiq.
+3. Finish the ≤3-screen first-run wizard (API key → camera → arm). Motiq downloads a relocatable Python on first launch.
+
+No ports, terminals, Node, or `.env` files for end users.
+
 ## Build installers (unsigned)
 
 ```bash
 cd desktop
 npm install
 npm run build:web    # Vite React UI → renderer/ (no Expo)
-npm run dist:win     # MotiqSetup-*.exe
+npm run dist:win     # MotiqSetup-*.exe (per-user, no elevation)
 npm run dist:mac     # .dmg
 npm run dist:linux   # AppImage
 ```
 
 CI: push a `v*` tag to publish installers, or run **Actions → Desktop release → Run workflow** for a smoke build (artifacts only; leave Publish unchecked). Packaged apps check GitHub Releases for updates via `electron-updater` (unsigned builds may still need OS trust to install).
 
-Installer does not leave training notebooks or Metro on the machine. Packaged trees **exclude** `.env` / `.env.*` and **exclude** `.venv` (venvs are not relocatable). On first packaged launch Motiq downloads a pinned **python-build-standalone** CPython into `userData/runtime` and bootstraps slim packages (no torch). The desktop stack binds vision, teach, chooser, controller and bridge to **127.0.0.1** only; quitting Motiq waits for those processes to exit.
+Installer does not leave training notebooks or Metro on the machine. Packaged trees **exclude** `.env` / `.env.*` and **exclude** `.venv` (venvs are not relocatable). On first packaged launch Motiq downloads a pinned **python-build-standalone** CPython into `userData/runtime` and bootstraps slim **core** packages (no torch). **Improve accuracy** (Objects) downloads the optional training pack (PyTorch / Ultralytics) into that same runtime. The desktop stack binds vision, teach, chooser, controller and bridge to **127.0.0.1** only; quitting Motiq waits for those processes to exit.
 
 ## Import any RoboDK arm (CLI)
 

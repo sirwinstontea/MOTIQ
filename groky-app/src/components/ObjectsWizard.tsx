@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { isMotiqDesktop } from '../lib/desktopConfig';
 import { robotCatalog, robotCatalogReady, type UserObject } from '../lib/robotCatalog';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { Button } from './ui';
@@ -13,6 +14,14 @@ export default function ObjectsWizard() {
   const [rows, setRows] = useState<UserObject[]>([emptyRow()]);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [trainBusy, setTrainBusy] = useState(false);
+  const [trainingReady, setTrainingReady] = useState(false);
+  const desktop = isMotiqDesktop();
+
+  useEffect(() => {
+    if (!desktop || !window.motiqDesktop?.trainingPackStatus) return;
+    window.motiqDesktop.trainingPackStatus().then((r) => setTrainingReady(!!r?.installed));
+  }, [desktop]);
 
   useEffect(() => {
     if (!robotCatalogReady()) return;
@@ -63,12 +72,33 @@ export default function ObjectsWizard() {
     } else setMsg({ text: r.message, bad: true });
   };
 
+  const improveAccuracy = async () => {
+    if (!window.motiqDesktop?.ensureTrainingPack) {
+      setMsg({ text: 'Improve accuracy needs the Motiq desktop app.', bad: true });
+      return;
+    }
+    setTrainBusy(true);
+    setMsg({ text: 'Downloading the training pack (PyTorch)… keep Motiq open.' });
+    const r = await window.motiqDesktop.ensureTrainingPack();
+    setTrainBusy(false);
+    if (!r?.ok) {
+      setMsg({ text: r?.error || 'Training pack install failed.', bad: true });
+      return;
+    }
+    setTrainingReady(true);
+    setMsg({
+      text: r.already
+        ? 'Training pack ready. Film objects, then run train from the teach tools when you have labels.'
+        : 'Training pack installed. Film objects next; Motiq can fine-tune locally (GPU preferred).',
+    });
+  };
+
   return (
     <View style={s.box}>
       <Text style={s.title}>Your objects</Text>
       <Text style={s.hint}>
-        Fast path: name what Motiq should recognise. Uses YOLO-World (no training). Optional fine-tuned ONNX stays in
-        Colab — Settings → Improve detection.
+        Fast path: name what Motiq should recognise. Uses YOLO-World (no training). Improve accuracy downloads a local
+        training pack only when you ask — several GB, GPU preferred.
       </Text>
       {rows.map((r, i) => (
         <View key={i} style={s.row}>
@@ -93,6 +123,17 @@ export default function ObjectsWizard() {
       <View style={s.actions}>
         <Button label="Add object" icon="add" size="sm" variant="secondary" onPress={() => setRows((a) => [...a, emptyRow()])} />
         <Button label="Save" icon="checkmark" size="sm" variant="primary" loading={busy} onPress={save} />
+        {desktop && (
+          <Button
+            label={trainingReady ? 'Training pack ready' : 'Improve accuracy'}
+            icon="flash"
+            size="sm"
+            variant="secondary"
+            loading={trainBusy}
+            disabled={trainingReady && !trainBusy}
+            onPress={improveAccuracy}
+          />
+        )}
       </View>
       {msg && <Text style={[s.hint, { color: msg.bad ? c.bad : c.ok }]}>{msg.text}</Text>}
     </View>

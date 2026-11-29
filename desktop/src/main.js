@@ -10,7 +10,14 @@ const { spawn } = require('child_process');
 const Store = require('electron-store');
 const { allocateServicePorts } = require('./ports');
 const { saveApiKey, loadApiKey } = require('./secrets');
-const { findPython, needsRuntimeDownload, ensureRuntime, bootstrapRuntimePackages } = require('./runtime');
+const {
+  findPython,
+  needsRuntimeDownload,
+  ensureRuntime,
+  bootstrapRuntimePackages,
+  hasTrainingPack,
+  ensureTrainingPack,
+} = require('./runtime');
 
 const store = new Store({ name: 'motiq-config' });
 let mainWindow = null;
@@ -345,9 +352,34 @@ ipcMain.handle('motiq:export-diagnostics', async () => {
     firstRunComplete: !!store.get('firstRunComplete'),
     hasApiKey: Boolean(loadApiKey(store)),
     packaged: app.isPackaged,
+    trainingPack: hasTrainingPack(),
   };
   fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2));
   return r.filePath;
+});
+
+ipcMain.handle('motiq:training-pack-status', () => ({
+  installed: hasTrainingPack(),
+}));
+
+ipcMain.handle('motiq:ensure-training-pack', async () => {
+  const root = motiqRoot();
+  const found = findPython(root, { packaged: app.isPackaged });
+  if (!found.python) {
+    return { ok: false, error: 'Python runtime not found' };
+  }
+  try {
+    // Packaged trees always use the relocatable runtime; unpackaged may use a venv.
+    if (app.isPackaged || found.source === 'runtime') {
+      await bootstrapRuntimePackages(found.python, root, setStatus);
+    }
+    const result = await ensureTrainingPack(found.python, root, { onStatus: setStatus });
+    return { ok: true, ...result };
+  } catch (err) {
+    const message = err && err.message ? err.message : String(err);
+    setStatus('Training pack install failed');
+    return { ok: false, error: message };
+  }
 });
 
 let quitting = false;
