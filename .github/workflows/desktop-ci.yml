@@ -42,6 +42,7 @@ jobs:
         working-directory: desktop
         run: |
           node -e "
+            (async () => {
             require('module')._cache[require.resolve('electron')] = {
               exports: { app: { getPath: () => '/tmp/motiq-ci-runtime' } },
             };
@@ -51,8 +52,12 @@ jobs:
             if (!r.pbsTriple()) throw new Error('missing triple');
             if (r.PBS_TAG !== '20261124') throw new Error('unexpected tag');
             if (typeof r.ensureTrainingPack !== 'function') throw new Error('missing ensureTrainingPack');
-            if (r.hasTrainingPack()) throw new Error('training pack should start absent');
+            if (await r.hasTrainingPack('/tmp/does-not-exist')) throw new Error('training pack should start absent');
             const req = path.join(__dirname, 'requirements-training.txt');
             if (!fs.existsSync(req)) throw new Error('requirements-training.txt missing');
             console.log('runtime ok', r.pbsTriple(), r.PBS_PY, 'training_pack_api=ok');
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
           "
