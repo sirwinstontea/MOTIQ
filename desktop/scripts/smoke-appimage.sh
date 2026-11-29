@@ -33,16 +33,16 @@ trap cleanup EXIT
 sleep 20
 
 echo "== packaged startup checks =="
-rg -n 'backend=mock|ready  bridge=' "$LOG"
-if rg -q "No module named 'openai'" "$LOG"; then
+grep -En 'backend=mock|ready  bridge=' "$LOG"
+if grep -Eq "No module named 'openai'" "$LOG"; then
   echo "unexpected openai import failure" >&2
   exit 1
 fi
-if rg -q 'direction mapping not read|using defaults' "$LOG"; then
+if grep -Eq 'direction mapping not read|using defaults' "$LOG"; then
   echo "unexpected direction-mapping fallback" >&2
   exit 1
 fi
-if rg -q 'No published versions on GitHub' "$LOG"; then
+if grep -Eq 'No published versions on GitHub' "$LOG"; then
   echo "unexpected updater no-release noise" >&2
   exit 1
 fi
