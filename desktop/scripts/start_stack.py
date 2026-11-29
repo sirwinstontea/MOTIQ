@@ -160,6 +160,11 @@ def ours_is_listening(child_alive: bool, port_accepts: bool) -> bool:
     return child_alive and port_accepts
 
 
+def service_ready(child_alive: bool, http_ok: bool) -> bool:
+    """Ready means this process is alive and its /health returned 200. An open port is not enough."""
+    return child_alive and http_ok
+
+
 ROBODK_PORT = 20500
 
 
@@ -195,6 +200,38 @@ def desktop_bridge_sim(backend: str, model: str) -> tuple[list[str], dict[str, s
         return ["--sim", "--sim-arm", "Mock"], {}
     name = (model or "").strip() or "UR5e"
     return ["--sim", "--sim-arm", name], {"REAL_ARM": "0", "URSIM": "0"}
+
+
+def http_ok(url: str, headers: dict[str, str] | None = None, timeout: float = 1.0) -> bool:
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return 200 <= getattr(resp, "status", 0) < 300
+    except (OSError, urllib.error.URLError):
+        return False
+
+
+def wait_http(
+    name: str,
+    url: str,
+    proc: subprocess.Popen,
+    headers: dict[str, str] | None = None,
+    timeout: float = 45.0,
+) -> bool:
+    """True once this process is alive and url returns HTTP 200."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            print(f"[stack] {name} exited code={proc.returncode} before it answered", flush=True)
+            return False
+        if service_ready(proc.poll() is None, http_ok(url, headers)):
+            return True
+        time.sleep(0.25)
+    print(f"[stack] {name} did not answer {url} within {timeout:.0f}s", flush=True)
+    return False
 
 
 def wait_port(name: str, port: int, proc: subprocess.Popen, timeout: float = 45.0) -> bool:
@@ -460,19 +497,27 @@ def main() -> int:
     bridge_argv += extra_argv
     bridge_env = {"BRIDGE_KEY": key, "SIM": "1", **extra_env}
     bridge = spawn("bridge", bridge_argv, BRIDGE, env=bridge_env)
-    if not wait_port("bridge", BRIDGE_PORT, bridge):
+    if not wait_http(
+        "bridge",
+        f"http://127.0.0.1:{BRIDGE_PORT}/health",
+        bridge,
+        {"X-Bridge-Key": key},
+    ):
         cleanup()
     teach_proc = next((p for p in children if child_names.get(id(p)) == "teach"), None)
-    if teach_proc is not None and not wait_port("teach", TEACH_PORT, teach_proc):
-        print("[stack] teach is not up; video demonstrations will fail until it restarts", flush=True)
-
-    print(
-        f"[stack] ready  bridge=http://127.0.0.1:{BRIDGE_PORT}  "
-        f"vision={vision_url or 'off'}  teach=:{TEACH_PORT}  "
-        f"chooser=:{CHOOSER_PORT}  ctrl=:{CTRL_PORT}  backend={BACKEND}",
-        flush=True,
-    )
-    print("[stack] status: Ready", flush=True)
+    teach_up = True
+    if teach_proc is not None:
+        teach_up = wait_http("teach", f"http://127.0.0.1:{TEACH_PORT}/health", teach_proc)
+    if teach_up:
+        print(
+            f"[stack] ready  bridge=http://127.0.0.1:{BRIDGE_PORT}  "
+            f"vision={vision_url or 'off'}  teach=:{TEACH_PORT}  "
+            f"chooser=:{CHOOSER_PORT}  ctrl=:{CTRL_PORT}  backend={BACKEND}",
+            flush=True,
+        )
+        print("[stack] status: Ready", flush=True)
+    else:
+        print("[stack] status: Show Motion is not ready yet", flush=True)
     while True:
         for p in list(children):
             if p.poll() is None:

@@ -177,7 +177,7 @@ async function startStack() {
   }
 
   stackHeld = false;
-  setStatus('Starting local services…');
+  setStatus('Starting Motiq…');
   const proc = spawn(found.python, [script], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   stackProc = proc;
   proc.stdout.on('data', (d) => {
@@ -193,7 +193,6 @@ async function startStack() {
   proc.on('error', (err) => {
     console.error('[stack] spawn error', err);
     if (stackProc === proc) stackProc = null;
-    console.error('[stack] start', err);
     setStatus('Motiq could not start');
     dialog.showErrorBox('MOTIQ', 'Motiq could not start. Open it again.');
   });
@@ -203,13 +202,13 @@ async function startStack() {
     if (stackStopping || quitting) return;
     if (shouldRestartStack({ quitting, stopping: false, restarts: stackRestarts, held: stackHeld })) {
       stackRestarts += 1;
-      setStatus('Services stopped. Starting them again…');
+      setStatus('Motiq stopped. Starting it again…');
       setTimeout(() => {
         if (!quitting && !stackProc && !stackStopping) startStack();
       }, 500);
       return;
     }
-    setStatus('Services stopped');
+    setStatus('Motiq stopped');
   });
 }
 

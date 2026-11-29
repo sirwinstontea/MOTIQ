@@ -21,6 +21,41 @@ assert ss.status_label("teach") == "Show Motion"
 assert ss.status_label("controller") == "the arm"
 assert ss.status_label("bridge") == "simulation"
 assert "python" not in " ".join(ss.STATUS_LABEL.values()).lower()
+assert ss.service_ready(True, True) is True
+assert ss.service_ready(True, False) is False
+assert ss.service_ready(False, True) is False
+
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class _Ok(BaseHTTPRequestHandler):
+    def do_GET(self):
+        code = 200 if self.path == "/health" else 503
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(b"ok" if code == 200 else b"no")
+
+    def log_message(self, *_args):
+        return
+
+_server = HTTPServer(("127.0.0.1", 0), _Ok)
+_port = _server.server_address[1]
+threading.Thread(target=_server.serve_forever, daemon=True).start()
+
+class _Alive:
+    def poll(self):
+        return None
+
+class _Dead:
+    returncode = 1
+
+    def poll(self):
+        return 1
+
+assert ss.wait_http("probe", f"http://127.0.0.1:{_port}/health", _Alive(), timeout=3) is True
+assert ss.http_ok(f"http://127.0.0.1:{_port}/missing") is False
+assert ss.wait_http("probe", "http://127.0.0.1:1/health", _Dead(), timeout=2) is False
+_server.shutdown()
 assert ss.ours_is_listening(True, True) is True
 assert ss.ours_is_listening(False, True) is False
 assert ss.ours_is_listening(True, False) is False
