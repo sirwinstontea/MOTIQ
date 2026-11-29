@@ -1,5 +1,5 @@
 /**
- * MOTIQ desktop shell: starts the local Python stack, then loads the Vite React UI.
+ * MOTIQ desktop shell: supervisor for local Python services + Vite React UI.
  * Unsigned Electron build — SmartScreen / Gatekeeper may warn.
  */
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
@@ -8,12 +8,19 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const Store = require('electron-store');
+const { allocateServicePorts } = require('./ports');
+const { saveApiKey, loadApiKey } = require('./secrets');
+const { findPython, needsRuntimeDownload } = require('./runtime');
 
 const store = new Store({ name: 'motiq-config' });
 let mainWindow = null;
 /** @type {import('child_process').ChildProcess | null} */
 let stackProc = null;
-let stackStopping = null; // Promise while a stop is in flight
+let stackStopping = null;
+/** @type {{ bridge: number, controller: number, vision: number, teach: number, chooser: number } | null} */
+let ports = null;
+let sessionToken = crypto.randomBytes(24).toString('hex');
+let statusText = 'Starting…';
 
 function motiqRoot() {
   if (app.isPackaged) {
@@ -31,80 +38,100 @@ function ensureBridgeKey() {
   return key;
 }
 
-function pythonCandidates() {
-  const root = motiqRoot();
-  const win = process.platform === 'win32';
-  const venvRc = win
-    ? path.join(root, 'robot_controller', '.venv', 'Scripts', 'python.exe')
-    : path.join(root, 'robot_controller', '.venv', 'bin', 'python');
-  const venvCv = win
-    ? path.join(root, 'computer-vision', '.venv', 'Scripts', 'python.exe')
-    : path.join(root, 'computer-vision', '.venv', 'bin', 'python');
-  return [venvRc, venvCv, process.env.MOTIQ_PYTHON, 'python3', 'python'].filter(Boolean);
+function setStatus(text) {
+  statusText = text;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('motiq:status', text);
+  }
 }
 
-function findPython() {
-  for (const c of pythonCandidates()) {
-    if (c === 'python3' || c === 'python') continue;
-    if (fs.existsSync(c)) return c;
-  }
-  // PATH fallback only for unpackaged/dev machines
-  if (!app.isPackaged) {
-    for (const c of ['python3', 'python']) {
-      return c;
-    }
-  }
-  return null;
+function parseStackStatus(line) {
+  const m = String(line).match(/\[stack\] status:\s*(.+)$/);
+  if (m) setStatus(m[1].trim());
 }
 
-function startStack() {
+async function ensurePorts() {
+  if (!ports) ports = await allocateServicePorts();
+  return ports;
+}
+
+async function startStack() {
   if (stackProc || stackStopping) return;
   const root = motiqRoot();
   const key = ensureBridgeKey();
   const script = app.isPackaged
     ? path.join(root, 'start_stack.py')
     : path.join(__dirname, '..', 'scripts', 'start_stack.py');
-  const py = findPython();
-  if (!py) {
+
+  if (needsRuntimeDownload(app.isPackaged)) {
+    setStatus('Python runtime missing — open Settings to finish setup');
     dialog.showErrorBox(
       'MOTIQ',
-      'Python venv not found. Build the installer after creating robot_controller/.venv and computer-vision/.venv, or install Python 3.10+ and those venvs under the Motiq install folder.',
+      'A relocatable Python runtime is not installed yet. Motiq will download it on first run in a future update. For now, run from a development checkout with venvs.',
     );
+    return;
+  }
+
+  const found = findPython(root, { packaged: app.isPackaged });
+  if (!found.python) {
+    dialog.showErrorBox('MOTIQ', 'Python runtime not found.');
     return;
   }
   if (!fs.existsSync(script)) {
     dialog.showErrorBox('MOTIQ', `Stack launcher missing: ${script}`);
     return;
   }
+
+  const p = await ensurePorts();
+  sessionToken = crypto.randomBytes(24).toString('hex');
   const backend = store.get('backend', 'robodk_sim');
   const visionMode = store.get('visionMode', 'synthetic');
+  const xai = loadApiKey(store);
+
   const env = {
     ...process.env,
     MOTIQ_ROOT: root,
+    MOTIQ_PYTHON: found.python,
+    MOTIQ_SESSION_TOKEN: sessionToken,
     BRIDGE_KEY: key,
+    BRIDGE_PORT: String(p.bridge),
+    CTRL_PORT: String(p.controller),
+    VISION_PORT: String(p.vision),
+    TEACH_PORT: String(p.teach),
+    CHOOSER_PORT: String(p.chooser),
     BACKEND: backend === 'mock' ? 'mock' : 'robodk_sim',
     VISION_MODE: visionMode,
     PYTHONUNBUFFERED: '1',
   };
-  const xai = store.get('xaiApiKey', '');
   if (xai) {
     env.XAI_API_KEY = xai;
+    // Legacy env name kept for teach/planner until services read MOTIQ_SESSION_TOKEN only.
     env.EXPO_PUBLIC_XAI_API_KEY = xai;
   }
 
-  const proc = spawn(py, [script], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  setStatus('Starting local services…');
+  const proc = spawn(found.python, [script], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   stackProc = proc;
-  proc.stdout.on('data', (d) => console.log(String(d).trimEnd()));
-  proc.stderr.on('data', (d) => console.error(String(d).trimEnd()));
+  proc.stdout.on('data', (d) => {
+    const line = String(d).trimEnd();
+    console.log(line);
+    parseStackStatus(line);
+  });
+  proc.stderr.on('data', (d) => {
+    const line = String(d).trimEnd();
+    console.error(line);
+    parseStackStatus(line);
+  });
   proc.on('error', (err) => {
     console.error('[stack] spawn error', err);
     if (stackProc === proc) stackProc = null;
+    setStatus('Failed to start services');
     dialog.showErrorBox('MOTIQ', `Failed to start the local stack: ${err.message}`);
   });
   proc.on('exit', (code) => {
     console.log('[stack] exited', code);
-    // Only clear if this is still the active handle (avoids wiping a replacement process).
     if (stackProc === proc) stackProc = null;
+    if (!stackStopping) setStatus(code ? 'Services stopped' : 'Services stopped');
   });
 }
 
@@ -113,10 +140,12 @@ function stopStack() {
   if (!proc && !stackStopping) return Promise.resolve();
   if (stackStopping) return stackStopping;
 
+  setStatus('Stopping…');
   stackStopping = new Promise((resolve) => {
     const finish = () => {
       if (stackProc === proc) stackProc = null;
       stackStopping = null;
+      ports = null; // re-allocate next start
       resolve();
     };
     if (!proc) {
@@ -157,9 +186,8 @@ function stopStack() {
 
 async function restartStack() {
   await stopStack();
-  // Let loopback ports release before rebinding.
   await new Promise((r) => setTimeout(r, 750));
-  startStack();
+  await startStack();
 }
 
 function uiUrl() {
@@ -167,21 +195,32 @@ function uiUrl() {
   if (fs.existsSync(renderer)) {
     return { type: 'file', path: renderer };
   }
-  return { type: 'url', path: process.env.MOTIQ_UI_URL || 'http://127.0.0.1:8081' };
+  return { type: 'url', path: process.env.MOTIQ_UI_URL || 'http://127.0.0.1:5173' };
 }
 
 function injectDesktopConfig() {
   const key = ensureBridgeKey();
-  const xai = store.get('xaiApiKey', '') || '';
+  const xai = loadApiKey(store);
+  const p = ports || {
+    bridge: 8080,
+    controller: 8765,
+    vision: 8000,
+    teach: 8001,
+    chooser: 8771,
+  };
   return {
-    EXPO_PUBLIC_ARM_URL: 'http://127.0.0.1:8080',
+    // Keep EXPO_PUBLIC_* keys until the UI migrates fully off that naming.
+    EXPO_PUBLIC_ARM_URL: `http://127.0.0.1:${p.bridge}`,
     EXPO_PUBLIC_BRIDGE_KEY: key,
-    EXPO_PUBLIC_VISION_SERVER: 'http://127.0.0.1:8000',
-    EXPO_PUBLIC_TEACH_SERVER: 'http://127.0.0.1:8001',
-    EXPO_PUBLIC_CHOOSER_URL: 'http://127.0.0.1:8771',
+    EXPO_PUBLIC_VISION_SERVER: `http://127.0.0.1:${p.vision}`,
+    EXPO_PUBLIC_TEACH_SERVER: `http://127.0.0.1:${p.teach}`,
+    EXPO_PUBLIC_CHOOSER_URL: `http://127.0.0.1:${p.chooser}`,
     EXPO_PUBLIC_XAI_API_KEY: xai,
     EXPO_PUBLIC_VISION_SOURCES: 'arm,webcam',
     MOTIQ_DESKTOP: '1',
+    MOTIQ_SESSION_TOKEN: sessionToken,
+    MOTIQ_STATUS: statusText,
+    MOTIQ_PORTS: p,
   };
 }
 
@@ -209,7 +248,6 @@ async function createWindow() {
     },
   });
 
-  // Register BEFORE load so the first paint receives config (did-finish-load can fire during await).
   mainWindow.webContents.on('did-finish-load', () => {
     pushConfigToRenderer();
   });
@@ -238,11 +276,14 @@ ipcMain.handle('motiq:get-config', () => ({
   firstRunComplete: !!store.get('firstRunComplete'),
   backend: store.get('backend', 'robodk_sim'),
   visionMode: store.get('visionMode', 'synthetic'),
+  status: statusText,
   robodkHint: 'Install RoboDK separately and leave it running (API port 20500) for robodk_sim.',
 }));
 
+ipcMain.handle('motiq:get-status', () => statusText);
+
 ipcMain.handle('motiq:save-first-run', async (_e, payload) => {
-  if (payload?.xaiApiKey) store.set('xaiApiKey', String(payload.xaiApiKey).trim());
+  if (payload?.xaiApiKey) saveApiKey(store, payload.xaiApiKey);
   if (payload?.backend) store.set('backend', payload.backend === 'mock' ? 'mock' : 'robodk_sim');
   if (payload?.visionMode) store.set('visionMode', payload.visionMode);
   store.set('firstRunComplete', true);
@@ -266,20 +307,40 @@ ipcMain.handle('motiq:open-external', (_e, url) => {
   if (typeof url === 'string' && /^https?:/i.test(url)) shell.openExternal(url);
 });
 
+ipcMain.handle('motiq:export-diagnostics', async () => {
+  const r = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export diagnostics',
+    defaultPath: 'motiq-diagnostics.json',
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const payload = {
+    at: new Date().toISOString(),
+    status: statusText,
+    ports,
+    backend: store.get('backend', 'robodk_sim'),
+    visionMode: store.get('visionMode', 'synthetic'),
+    firstRunComplete: !!store.get('firstRunComplete'),
+    hasApiKey: Boolean(loadApiKey(store)),
+    packaged: app.isPackaged,
+  };
+  fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2));
+  return r.filePath;
+});
+
 let quitting = false;
 
 app.whenReady().then(async () => {
-  startStack();
+  await ensurePorts();
+  await startStack();
   await createWindow();
   app.on('activate', () => {
-    // macOS: window was closed but app stayed alive — ensure backends are up again.
     startStack();
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
 app.on('window-all-closed', () => {
-  // Keep the stack running on macOS while the app stays in the Dock.
   if (process.platform !== 'darwin') app.quit();
 });
 

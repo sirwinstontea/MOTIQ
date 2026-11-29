@@ -1,0 +1,92 @@
+# Build Motiq desktop installers on version tags. Never commit binaries.
+name: Desktop release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Build UI + AppImage
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:web
+          npx electron-builder --linux AppImage --publish never
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: motiq-linux
+          path: desktop/dist/*.AppImage
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Build UI + NSIS
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:web
+          npx electron-builder --win nsis --publish never
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: motiq-windows
+          path: desktop/dist/MotiqSetup-*.exe
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Build UI + DMG
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:web
+          npx electron-builder --mac dmg --publish never
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: motiq-macos
+          path: desktop/dist/*.dmg
+
+  release:
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/motiq-linux/*
+            artifacts/motiq-windows/*
+            artifacts/motiq-macos/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

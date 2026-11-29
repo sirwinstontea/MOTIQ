@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Cross-platform MOTIQ stack launcher for the desktop app (simulation / RoboDK default).
 
-Starts: vision :8000, teach :8001, chooser :8771, controller :8765, bridge :8080.
+Starts vision, teach, chooser, controller, bridge on 127.0.0.1.
+Ports come from env (BRIDGE_PORT, CTRL_PORT, VISION_PORT, TEACH_PORT, CHOOSER_PORT)
+so Electron can allocate free ports at runtime. RoboDK's 20500 is external.
+
 Does NOT run computer-vision/training. Stops all children on SIGINT/SIGTERM/exit.
 
     BRIDGE_KEY=secret python desktop/scripts/start_stack.py
-    # or with MOTIQ_ROOT pointing at the installed resource tree
 """
 from __future__ import annotations
 
@@ -25,9 +27,12 @@ CV_APP = ROOT / "computer-vision-to-app"
 
 BRIDGE_PORT = int(os.environ.get("BRIDGE_PORT", "8080"))
 CTRL_PORT = int(os.environ.get("CTRL_PORT", "8765"))
+VISION_PORT = int(os.environ.get("VISION_PORT", "8000"))
 TEACH_PORT = int(os.environ.get("TEACH_PORT", "8001"))
+CHOOSER_PORT = int(os.environ.get("CHOOSER_PORT", "8771"))
 VISION_MODE = os.environ.get("VISION_MODE", "synthetic")
 BACKEND = os.environ.get("BACKEND", "robodk_sim")  # robodk_sim | mock
+SESSION_TOKEN = os.environ.get("MOTIQ_SESSION_TOKEN", "").strip()
 
 
 def venv_python(base: Path) -> Path:
@@ -37,13 +42,21 @@ def venv_python(base: Path) -> Path:
 
 
 def pick_python(*candidates: Path) -> str:
+    # Prefer each service's own venv when present (dev). Relocatable runtime
+    # (MOTIQ_PYTHON) is the fallback used by packaged Electron builds.
     for c in candidates:
         if c.is_file():
             return str(c)
+    forced = os.environ.get("MOTIQ_PYTHON", "").strip()
+    if forced and Path(forced).is_file():
+        return forced
     return sys.executable
 
 
 children: list[subprocess.Popen] = []
+# Vision/teach are optional for voice→skill on mock; their crash must not kill Motiq.
+CRITICAL = {"controller", "bridge"}
+child_names: dict[int, str] = {}
 
 
 def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> subprocess.Popen:
@@ -51,13 +64,16 @@ def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> sub
     if env:
         e.update(env)
     print(f"[stack] {name}: {' '.join(argv)}", flush=True)
+    print(f"[stack] status: Starting {name}...", flush=True)
     # Stay in this process group so Electron can SIGTERM the whole tree (no start_new_session).
     p = subprocess.Popen(argv, cwd=str(cwd), env=e)
     children.append(p)
+    child_names[id(p)] = name
     return p
 
 
 def cleanup(*_args):
+    print("[stack] status: Stopping Motiq services...", flush=True)
     for p in children:
         try:
             p.terminate()
@@ -94,8 +110,16 @@ def main() -> int:
     vision_url = ""
     if os.environ.get("VISION", "1") != "0" and (CV / "vision").is_dir():
         vision_argv = [
-            py_cv, "-m", "vision.eyes.cli", "run",
-            "--host", "127.0.0.1", "--port", "8000", "--mode", VISION_MODE,
+            py_cv,
+            "-m",
+            "vision.eyes.cli",
+            "run",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(VISION_PORT),
+            "--mode",
+            VISION_MODE,
         ]
         # Mock / synthetic stacks have no RealSense feed; color mock-tracker maps painted blobs
         # to demo class labels so /state/arm is non-empty for teach and UI previews.
@@ -107,23 +131,42 @@ def main() -> int:
                 "arancione=vite_arancione",
             ]
         spawn("vision", vision_argv, CV)
-        vision_url = "http://127.0.0.1:8000"
+        vision_url = f"http://127.0.0.1:{VISION_PORT}"
         teach = CV_APP / "teach_server.py"
         if teach.is_file():
-            spawn("teach", [py_cv, str(teach), "--host", "127.0.0.1", "--port", str(TEACH_PORT)], CV)
+            teach_env = {}
+            if SESSION_TOKEN:
+                teach_env["MOTIQ_SESSION_TOKEN"] = SESSION_TOKEN
+            spawn(
+                "teach",
+                [py_cv, str(teach), "--host", "127.0.0.1", "--port", str(TEACH_PORT)],
+                CV,
+                env=teach_env or None,
+            )
 
     if os.environ.get("CHOOSER", "1") != "0":
-        spawn("chooser", [py_rc, "-m", "robot_chooser", "serve", "--host", "127.0.0.1", "--port", "8771"], CHOOSER)
+        spawn(
+            "chooser",
+            [py_rc, "-m", "robot_chooser", "serve", "--host", "127.0.0.1", "--port", str(CHOOSER_PORT)],
+            CHOOSER,
+        )
 
     ctrl_argv = [
-        py_rc, "-m", "robot_control.cli", "serve",
-        "--host", "127.0.0.1", "--port", str(CTRL_PORT),
-        "--backend", BACKEND if BACKEND in ("mock", "robodk_sim") else "robodk_sim",
+        py_rc,
+        "-m",
+        "robot_control.cli",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(CTRL_PORT),
+        "--backend",
+        BACKEND if BACKEND in ("mock", "robodk_sim") else "robodk_sim",
     ]
     vision_file = RC / "runs" / "vision_bridge.json"
     vision_file.parent.mkdir(parents=True, exist_ok=True)
-    # BACKEND=mock: always use the labelled mock detector. Pairing vision_file with synthetic
-    # YOLO (empty detections) makes every pick refuse at ensure_visible.
+    # Mock backend always uses the mock detector so voice→skill runs without waiting for
+    # YOLO weights / empty synthetic frames. Live vision still serves the Cameras tab.
     if BACKEND == "mock" or not vision_url:
         ctrl_argv += ["--detector", "mock"]
     else:
@@ -134,27 +177,49 @@ def main() -> int:
     time.sleep(1.5)
 
     bridge_argv = [
-        py_rc, str(BRIDGE / "motiq_bridge.py"),
-        "--host", "127.0.0.1", "--port", str(BRIDGE_PORT),
-        "--controller", f"http://127.0.0.1:{CTRL_PORT}",
-        "--robot-chooser", "http://127.0.0.1:8771",
+        py_rc,
+        str(BRIDGE / "motiq_bridge.py"),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(BRIDGE_PORT),
+        "--controller",
+        f"http://127.0.0.1:{CTRL_PORT}",
+        "--robot-chooser",
+        f"http://127.0.0.1:{CHOOSER_PORT}",
     ]
     if vision_url:
         bridge_argv += ["--vision", vision_url]
-    # Optional SIM=1 / --sim for URSim+RoboDK stacks (not the default mock path: --sim
-    # tries to docker-start URSim before every motion).
-    if os.environ.get("SIM") == "1":
+    # Desktop always drives simulation (mock / RoboDK). SIM=1 makes pick/place use taught
+    # targets instead of searching an empty camera — required for voice→skill on first run.
+    # For mock (no RoboDK/URSim/docker), use a non-UR5e --sim-arm so the bridge does not try
+    # to docker-start URSim; named controller moves still run.
+    bridge_env = {"BRIDGE_KEY": key, "SIM": "1"}
+    if BACKEND == "mock":
+        bridge_argv += ["--sim", "--sim-arm", "Mock"]
+    elif BACKEND == "robodk_sim" or os.environ.get("SIM") == "1":
         bridge_argv.append("--sim")
-    spawn("bridge", bridge_argv, BRIDGE, env={"BRIDGE_KEY": key})
+    spawn("bridge", bridge_argv, BRIDGE, env=bridge_env)
 
-    print(f"[stack] ready  bridge=http://127.0.0.1:{BRIDGE_PORT}  key set  backend={BACKEND}", flush=True)
-    # wait on children
+    print(
+        f"[stack] ready  bridge=http://127.0.0.1:{BRIDGE_PORT}  "
+        f"vision={vision_url or 'off'}  teach=:{TEACH_PORT}  "
+        f"chooser=:{CHOOSER_PORT}  ctrl=:{CTRL_PORT}  backend={BACKEND}",
+        flush=True,
+    )
+    print("[stack] status: Ready", flush=True)
     while True:
-        for p in children:
+        for p in list(children):
             code = p.poll()
-            if code is not None:
-                print(f"[stack] child exited code={code}; shutting down", flush=True)
+            if code is None:
+                continue
+            name = child_names.get(id(p), "service")
+            if name in CRITICAL:
+                print(f"[stack] critical child {name} exited code={code}; shutting down", flush=True)
                 cleanup()
+            print(f"[stack] optional child {name} exited code={code}; continuing", flush=True)
+            print(f"[stack] status: {name} stopped — core Motiq still running", flush=True)
+            children.remove(p)
         time.sleep(0.5)
 
 
