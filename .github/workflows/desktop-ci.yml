@@ -48,6 +48,7 @@ jobs:
           node scripts/test-stack-policy.js
           node scripts/test-secrets.js
           node scripts/test-xai-proxy.js
+          node scripts/test-voice-key.js
           python3 scripts/test-stack-children.py
           node -e "
             (async () => {

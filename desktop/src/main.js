@@ -11,6 +11,7 @@ const Store = require('electron-store');
 const { allocateServicePorts } = require('./ports');
 const { saveApiKey, loadApiKey } = require('./secrets');
 const { startXaiProxy, voiceFieldsForRenderer } = require('./xaiProxy');
+const { pushVoiceKey } = require('./voiceKey');
 const {
   findPython,
   needsRuntimeDownload,
@@ -357,10 +358,16 @@ ipcMain.handle('motiq:set-api-key', async (_e, value) => {
   const text = String(value ?? '').trim();
   if (text.length > 512) return { ok: false, error: 'That key is too long.' };
   saveApiKey(store, text);
-  await restartStack();
+  // The proxy reads the key on the next call. Teach swaps its planner in place.
+  // Restarting here would stop the arm, the camera, and the bridge.
+  let teachUpdated = false;
+  if (ports && sessionToken) {
+    const pushed = await pushVoiceKey({ port: ports.teach, session: sessionToken, key: text });
+    teachUpdated = pushed.ok;
+  }
   const cfg = injectDesktopConfig();
   await pushConfigToRenderer();
-  return { ok: true, hasKey: Boolean(loadApiKey(store)), cfg };
+  return { ok: true, hasKey: Boolean(loadApiKey(store)), teachUpdated, cfg };
 });
 
 ipcMain.handle('motiq:save-first-run', async (_e, payload) => {

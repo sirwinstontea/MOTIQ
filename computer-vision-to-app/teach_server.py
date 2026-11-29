@@ -54,12 +54,35 @@ def use_app_key() -> None:
 
 use_app_key()
 
-from vision.planner.grok_client import GrokClient  # noqa: E402
+from vision.planner.grok_client import GrokClient, MockGrok  # noqa: E402
 from vision.planner.schemas import VideoTokens  # noqa: E402
 
 import cv_teach  # noqa: E402  (computer-vision-to-app/cv_teach.py)
 
 GROK = GrokClient.from_env()  # MockGrok when there is no key (GROK_MOCK=1 forces it)
+
+
+def session_matches(presented: str | None, expected: str | None) -> bool:
+    """Desktop session token. An empty expected token never matches, so a dev server does not accept a key push."""
+    expected = (expected or "").strip()
+    if not expected:
+        return False
+    return (presented or "").strip() == expected
+
+
+def apply_voice_key(key: str) -> None:
+    """Point the planner at a new key without restarting vision, the arm, or this process. Does not print the key."""
+    global GROK
+    key = (key or "").strip()
+    if len(key) > 512:
+        raise ValueError("too long")
+    if not key:
+        os.environ.pop("XAI_API_KEY", None)
+        GROK = MockGrok()
+        return
+    os.environ["XAI_API_KEY"] = key
+    os.environ.pop("GROK_MOCK", None)
+    GROK = GrokClient.from_env()
 # YOLO-World loads on the first demonstration, not when the desktop app opens.
 LOCK = threading.Lock()  # one video at a time: tokenizing is heavy and calls Grok
 
@@ -135,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
     def _cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Motiq-Session")
 
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(204)
@@ -289,8 +312,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(500, {"ok": False, "error": f"ffmpeg: {r.stderr.strip()[-300:]}"})
             self._learn(d / "demo.mp4", goal, tmp)
 
+    def _voice_key(self, n: int) -> None:
+        if n <= 0 or n > 4096:
+            return self._send(400, {"ok": False, "error": "bad body"})
+        raw = self.rfile.read(n)
+        if not session_matches(self.headers.get("X-Motiq-Session"), os.environ.get("MOTIQ_SESSION_TOKEN")):
+            return self._send(401, {"ok": False, "error": "unauthorized"})
+        try:
+            body = json.loads(raw)
+            apply_voice_key(str((body or {}).get("key") or ""))
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return self._send(400, {"ok": False, "error": "bad key"})
+        self._send(200, {"ok": True, "mock": bool(GROK.is_mock)})
+
     def do_POST(self) -> None:  # noqa: N802
         url = urlparse(self.path)
+        if url.path == "/voice_key":
+            return self._voice_key(int(self.headers.get("Content-Length") or 0))
         if url.path == "/skills":
             return self._save_skill(int(self.headers.get("Content-Length") or 0))
         if url.path == "/teach_frames":
