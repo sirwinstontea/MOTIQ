@@ -4,6 +4,7 @@
 // CONFIG ONLY - NO MOTION. Adding or selecting an arm rewrites catalog.yaml / hardware.yaml and the controller's
 // generated config (simulation backends only). It takes effect after the controller + bridge restart.
 import env from './config';
+import { armMissingHint, isMotiqDesktop } from './desktopConfig';
 
 export type CatalogArm = {
   id: string;
@@ -48,7 +49,7 @@ async function call<T>(
   body?: object,
   opts?: { timeoutMs?: number },
 ): Promise<Res<T>> {
-  if (!env.armUrl) return { ok: false, code: 'NOT_CONFIGURED', message: 'EXPO_PUBLIC_ARM_URL is not set' };
+  if (!env.armUrl) return { ok: false, code: 'NOT_CONFIGURED', message: armMissingHint(isMotiqDesktop()) };
   const ctl = new AbortController();
   // RoboDK import probes layouts and can take several minutes; other calls stay snappy.
   const t = setTimeout(() => ctl.abort(), opts?.timeoutMs ?? 20_000);
@@ -116,6 +117,27 @@ export const robotCatalog = {
 
 // same rule as robot-chooser's RobotEntry.id
 export const ARM_ID_RE = /^[a-z0-9][a-z0-9_]*$/;
+/** Body the desktop Import button sends. Selecting it makes that arm the simulation. */
+export function importArmBody(source: string): ImportArmBody {
+  return { source, select: true };
+}
+
+/** Desktop notices for a failed import. No shell command, path, or port. */
+export function importFailureNotice(desktop: boolean, message: string): string {
+  if (!desktop) return message;
+  if (/20500|RoboDK|connection refused|timed out/i.test(message)) return 'Start RoboDK, then import the arm.';
+  if (/not found|no such file/i.test(message)) return 'That file could not be opened.';
+  if (/python |EXPO_PUBLIC|\.venv|robot-chooser|robot_controller|cd /.test(message)) return 'The arm list is still starting.';
+  return 'The arm could not be imported.';
+}
+
+/** Desktop notices for catalog errors that would otherwise name a shell command. */
+export function catalogNotice(desktop: boolean, message: string): string {
+  if (!desktop) return message;
+  if (/python |EXPO_PUBLIC|\.venv|robot-chooser|robot_controller|cd /.test(message)) return 'The arm list is still starting.';
+  return message;
+}
+
 export const suggestArmId = (brand: string, model: string) =>
   `${brand} ${model}`
     .toLowerCase()

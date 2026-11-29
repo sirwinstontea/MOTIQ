@@ -9,6 +9,7 @@ import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase,
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { makeSkill, validateSkill } from '../src/skills/index';
+import { catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
 
 let failed = 0;
 const check = (name: string, fn: () => void) => {
@@ -305,6 +306,19 @@ check('desktop errors do not name a shell command', () => {
   }
   assert.match(teachMissingHint(true), /still starting/);
   assert.equal(/python|run\.py/.test(teachMissingHint(false)), false);
+});
+
+check('desktop import asks for a RoboDK file and hides the shell', () => {
+  assert.deepEqual(importArmBody('/tmp/Arm.robot'), { source: '/tmp/Arm.robot', select: true });
+  const down = importFailureNotice(
+    true,
+    'robot-chooser not running (cd robot-chooser && ../robot_controller/.venv/bin/python -m robot_chooser serve): ConnectError',
+  );
+  assert.equal(/python|robot-chooser|\.venv|cd |20500/.test(down), false);
+  assert.match(down, /still starting/);
+  const closed = importFailureNotice(true, 'ConnectionRefusedError: [Errno 111] Connection refused to port 20500');
+  assert.equal(closed, 'Start RoboDK, then import the arm.');
+  assert.equal(/python|EXPO_PUBLIC/.test(catalogNotice(true, 'EXPO_PUBLIC_ARM_URL is not set')), false);
 });
 
 check('desktop settings never tell the user to start a server', () => {

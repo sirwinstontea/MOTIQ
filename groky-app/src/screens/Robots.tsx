@@ -9,8 +9,8 @@ import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import env from '../lib/config';
 import { armLabel, armSpeedHint, rememberActiveArm } from '../lib/activeArm';
-import { restartDesktopServices } from '../lib/desktopConfig';
-import { ARM_ID_RE, CatalogArm, NewArm, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
+import { isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
+import { ARM_ID_RE, CatalogArm, NewArm, catalogNotice, importArmBody, importFailureNotice, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
 
 type ToolLine = Extract<Line, { kind: 'tool' }>;
 
@@ -60,7 +60,7 @@ function ArmCatalog() {
       setArms(r.robots);
       rememberActiveArm(armLabel(r.robots.find((a) => a.active)));
       setError(null);
-    } else setError(r.message);
+    } else setError(catalogNotice(isMotiqDesktop(), r.message));
   };
 
   useEffect(() => {
@@ -111,8 +111,12 @@ function ArmCatalog() {
       setF(EMPTY_FORM);
       setIdTouched(false);
       setAdding(false);
-      setMsg({ text: `${arm.id} added. Fill in its limits, scene and workspace in robot-chooser before selecting it.` });
-    } else setMsg({ text: r.message, bad: true });
+      setMsg({
+        text: isMotiqDesktop()
+          ? 'Added. It stays blocked until RoboDK has checked it.'
+          : `${arm.id} added. Fill in its limits, scene and workspace in robot-chooser before selecting it.`,
+      });
+    } else setMsg({ text: catalogNotice(isMotiqDesktop(), r.message), bad: true });
   };
 
   const select = async (a: CatalogArm) => {
@@ -127,13 +131,41 @@ function ArmCatalog() {
       const restarted = blocked ? false : await restartDesktopServices();
       setMsg({
         text: blocked
-          ? `${a.id} is not ready: ${r.report.blockers.map((b) => b.message).join('; ')}`
+          ? catalogNotice(isMotiqDesktop(), `${a.id} is not ready: ${r.report.blockers.map((b) => b.message).join('; ')}`)
           : restarted
             ? `${a.model} is the active arm.`
             : `${a.model} saved. Restart Motiq to apply.`,
         bad: blocked,
       });
-    } else setMsg({ text: r.message, bad: true });
+    } else setMsg({ text: catalogNotice(isMotiqDesktop(), r.message), bad: true });
+  };
+
+  const importFile = async () => {
+    const pick = typeof window !== 'undefined' ? window.motiqDesktop?.pickRobotFile : undefined;
+    if (!pick) return;
+    const source = await pick();
+    if (!source) return;
+    setBusy('import');
+    const r = await robotCatalog.importArm(importArmBody(source));
+    setBusy(null);
+    if (!r.ok) {
+      setMsg({ text: importFailureNotice(true, r.message), bad: true });
+      return;
+    }
+    setArms(r.robots);
+    const blocked = r.report?.status !== 'READY';
+    const active = r.robots.find((a) => a.active);
+    if (!blocked && active) rememberActiveArm(armLabel(active));
+    const restarted = blocked ? false : await restartDesktopServices();
+    const name = active?.model || r.report?.robot || 'Arm';
+    setMsg({
+      text: blocked
+        ? importFailureNotice(true, (r.report?.blockers ?? []).map((b) => b.message).join('; '))
+        : restarted
+          ? `${name} is the active arm.`
+          : `${name} saved. Restart Motiq to apply.`,
+      bad: blocked,
+    });
   };
 
   return (
@@ -143,11 +175,22 @@ function ArmCatalog() {
         <Text style={s.name}>Arm catalog</Text>
         <View style={{ flex: 1 }} />
         <Button label="Refresh" icon="refresh" size="sm" variant="ghost" onPress={load} />
+        {isMotiqDesktop() && (
+          <Button
+            label="Import"
+            icon="folder-open-outline"
+            size="sm"
+            variant="primary"
+            disabled={!!busy}
+            loading={busy === 'import'}
+            onPress={importFile}
+          />
+        )}
         <Button
           label={adding ? 'Cancel' : 'Add arm'}
           icon={adding ? 'close' : 'add'}
           size="sm"
-          variant={adding ? 'secondary' : 'primary'}
+          variant={adding || isMotiqDesktop() ? 'secondary' : 'primary'}
           onPress={() => setAdding((x) => !x)}
         />
       </View>
@@ -187,13 +230,16 @@ function ArmCatalog() {
             placeholder="https://robodk.com/robot/KUKA/KR-3-R540"
           />
           <Field
-            label="RoboDK file in robot_controller/stations/ (optional)"
+            label={isMotiqDesktop() ? 'RoboDK file (optional)' : 'RoboDK file in robot_controller/stations/ (optional)'}
             value={f.file}
             onChange={set('file')}
             placeholder="KR 3 R540.robot"
           />
           <Text style={[s.speedHint, problem && { color: c.warn }]}>
-            {problem ?? 'Joint limits are never guessed: the arm stays blocked until they are verified in robot-chooser.'}
+            {problem ??
+              (isMotiqDesktop()
+                ? 'The arm stays blocked until RoboDK has checked it.'
+                : 'Joint limits are never guessed: the arm stays blocked until they are verified in robot-chooser.')}
           </Text>
           <Button label="Add to catalog" icon="checkmark" variant="primary" disabled={!!problem} loading={busy === 'add'} onPress={add} />
         </View>
