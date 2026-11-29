@@ -51,6 +51,25 @@ function ensureBridgeKey() {
   return key;
 }
 
+function voiceKeyFile() {
+  return path.join(app.getPath('userData'), 'xai-key');
+}
+
+function writeVoiceKeyFile(key) {
+  const file = voiceKeyFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, String(key || ''), { mode: 0o600 });
+  try {
+    fs.chmodSync(tmp, 0o600);
+  } catch (_) {}
+  fs.renameSync(tmp, file);
+  try {
+    fs.chmodSync(file, 0o600);
+  } catch (_) {}
+  return file;
+}
+
 function setStatus(text) {
   statusText = text;
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -133,6 +152,7 @@ async function startStack() {
   const backend = configuredBackend();
   const visionMode = store.get('visionMode', 'synthetic');
   const xai = loadApiKey(store);
+  const keyPath = writeVoiceKeyFile(xai);
 
   const env = {
     ...process.env,
@@ -149,6 +169,7 @@ async function startStack() {
     CHOOSER_PORT: String(p.chooser),
     BACKEND: backend === 'mock' ? 'mock' : 'robodk_sim',
     VISION_MODE: visionMode,
+    MOTIQ_XAI_KEY_FILE: keyPath,
     PYTHONUNBUFFERED: '1',
   };
   if (xai) {
@@ -358,7 +379,9 @@ ipcMain.handle('motiq:set-api-key', async (_e, value) => {
   const text = String(value ?? '').trim();
   if (text.length > 512) return { ok: false, error: 'That key is too long.' };
   saveApiKey(store, text);
+  writeVoiceKeyFile(text);
   // The proxy reads the key on the next call. Teach swaps its planner in place.
+  // The key file is what a restarted teach or vision process reads.
   // Restarting here would stop the arm, the camera, and the bridge.
   let teachUpdated = false;
   if (ports && sessionToken) {

@@ -179,10 +179,31 @@ def wait_port(name: str, port: int, proc: subprocess.Popen, timeout: float = 45.
     return False
 
 
+def apply_voice_key_file(env: dict, path: str | None) -> None:
+    """The desktop key file wins over a stale XAI_API_KEY.
+
+    No path leaves the environment alone. An empty or missing file removes the key,
+    so a restarted teach does not keep a key the user deleted. The key is not printed.
+    """
+    if path is None or not str(path).strip():
+        return
+    file = Path(str(path).strip())
+    try:
+        key = file.read_text(encoding="utf-8").strip() if file.is_file() else ""
+    except OSError:
+        key = ""
+    if key:
+        env["XAI_API_KEY"] = key
+        env.pop("GROK_MOCK", None)
+    else:
+        env.pop("XAI_API_KEY", None)
+
+
 def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> subprocess.Popen:
     e = os.environ.copy()
     if env:
         e.update(env)
+    apply_voice_key_file(e, e.get("MOTIQ_XAI_KEY_FILE"))
     print(f"[stack] {name}: {' '.join(argv)}", flush=True)
     print(f"[stack] status: Starting {name}...", flush=True)
     spawn_specs[name] = (list(argv), cwd, env)

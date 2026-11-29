@@ -62,14 +62,32 @@ def encode_image(img_bgr: np.ndarray, max_side: int = 1024, quality: int = 85) -
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
 
 
+_client_key = ""
+
+
+def _current_key() -> str:
+    """Desktop writes the key to a file so a running vision process sees a change. Otherwise the env."""
+    path = os.getenv("MOTIQ_XAI_KEY_FILE", "").strip()
+    if path:
+        try:
+            return Path(path).read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+    return (os.getenv("XAI_API_KEY") or "").strip()
+
+
 def _get_client() -> openai.OpenAI:
-    global _client
-    if _client is None:
-        key = os.getenv("XAI_API_KEY")
-        if not key:
-            raise RuntimeError("XAI_API_KEY mancante (vedi .env.example)")
-        # max_retries=0: i tentativi li gestiamo noi, così il tempo massimo resta sotto controllo.
-        _client = openai.OpenAI(api_key=key, base_url=BASE_URL, max_retries=0)
+    global _client, _client_key
+    key = _current_key()
+    if _client is not None and _client_key == key and key:
+        return _client
+    if not key:
+        _client = None
+        _client_key = ""
+        raise RuntimeError("XAI_API_KEY mancante (vedi .env.example)")
+    # max_retries=0: i tentativi li gestiamo noi, così il tempo massimo resta sotto controllo.
+    _client = openai.OpenAI(api_key=key, base_url=BASE_URL, max_retries=0)
+    _client_key = key
     return _client
 
 

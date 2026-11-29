@@ -49,6 +49,25 @@ assert ss.vision_fps("realsense") is None
 assert ss.restarts_after_exit(2, 1.0) == 2
 assert ss.restarts_after_exit(2, 30.0) == 0
 
+stale = {"XAI_API_KEY": "stale-key", "GROK_MOCK": "1"}
+ss.apply_voice_key_file(stale, None)
+assert stale["XAI_API_KEY"] == "stale-key" and stale["GROK_MOCK"] == "1"
+key_file = HERE / ".voice-key-test"
+key_file.write_text("xai-from-file\n", encoding="utf-8")
+try:
+    child_env = {"XAI_API_KEY": "stale-key", "GROK_MOCK": "1", "MOTIQ_XAI_KEY_FILE": str(key_file)}
+    ss.apply_voice_key_file(child_env, child_env["MOTIQ_XAI_KEY_FILE"])
+    assert child_env["XAI_API_KEY"] == "xai-from-file"
+    assert "GROK_MOCK" not in child_env
+    key_file.write_text("", encoding="utf-8")
+    ss.apply_voice_key_file(child_env, str(key_file))
+    assert "XAI_API_KEY" not in child_env
+    missing = {"XAI_API_KEY": "stale-key"}
+    ss.apply_voice_key_file(missing, str(HERE / "no-such-voice-key"))
+    assert "XAI_API_KEY" not in missing
+finally:
+    key_file.unlink(missing_ok=True)
+
 def wait_dead(proc, timeout=5):
     deadline = time.time() + timeout
     while proc.poll() is None and time.time() < deadline:
