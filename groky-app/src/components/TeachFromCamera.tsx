@@ -114,12 +114,11 @@ export default function TeachFromCamera({ onClose, onDraft }: Props) {
             </View>
             <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>
               <Text style={s.hint}>
-                Press Start, do the task by hand in front of the arm camera (for example: put the red cube in the blue
-                box), then press Stop. Grok writes a skill from what moved where. You review it before saving.
+                Press Start, do the task in front of the camera, then press Stop. Motiq saves the skill.
                 {teachReady() ? ' Or upload a recorded demonstration video (talking while you do it helps).' : ''}
               </Text>
               {phase === 'writing' && videoName && (
-                <Text style={[s.status, { color: c.accent }]}>Reading {videoName}: keyframes, speech, actions…</Text>
+                <Text style={[s.status, { color: c.accent }]}>Reading {videoName}.</Text>
               )}
               {env.visionServer ? (
                 <Image

@@ -78,6 +78,8 @@ jobs:
       - name: Packaged AppImage voice/video E2E
         working-directory: desktop
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
           xvfb-run -a bash scripts/smoke-appimage-e2e.sh
 
   build-windows:

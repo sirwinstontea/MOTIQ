@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
-import { armMissingHint, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
+import { armMissingHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import env from '../src/lib/config';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
@@ -306,6 +306,12 @@ check('desktop errors do not name a shell command', () => {
   }
   assert.match(teachMissingHint(true), /still starting/);
   assert.equal(/python|run\.py/.test(teachMissingHint(false)), false);
+});
+
+check('a wrapped camera miss is still a miss', () => {
+  const wrapped = 'The task (Grok\'s reading of the YOLO report):\nThe camera did not see a clear move. The skill uses what you said.';
+  assert.equal(cameraMissedMove(wrapped), true);
+  assert.equal(cameraMissedMove('Put the orange screw into the blue bucket.\nActions, in order:'), false);
 });
 
 check('desktop import asks for a RoboDK file and hides the shell', () => {

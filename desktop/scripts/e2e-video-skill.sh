@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Video-path smoke: synthetic frames + goal → teach summary (goal fallback when YOLO empty).
+# Video-path smoke: a typed goal still becomes a skill when the frames are empty,
+# and a visible orange-to-blue move becomes a skill with no typed goal.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TEACH="${TEACH_URL:-http://127.0.0.1:18001}"
@@ -88,5 +89,39 @@ if curl -sf -H "X-Bridge-Key: $KEY" "$BRIDGE/health" >/dev/null 2>&1; then
     -H "X-Bridge-Key: $KEY" \
     -d '{"object":"orange screw","destination":"blue bucket"}' | python3 -m json.tool | head -15
 fi
+
+echo "== visible move, no typed goal =="
+command -v ffmpeg >/dev/null
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i "color=c=0xE6E6E6:s=640x480:d=3:r=30" \
+  -f lavfi -i "color=c=orange:s=60x60:d=3:r=30" \
+  -f lavfi -i "color=c=0x0000FF:s=80x160:d=3:r=30" \
+  -filter_complex "[0][1]overlay=x='if(lt(t,1),40+360*t,400)':y=220[a];[a][2]overlay=x=500:y=160" \
+  -c:v libx264 -crf 18 -pix_fmt yuv420p /tmp/motiq-e2e-move.mp4
+curl -sf -X POST "$TEACH/teach" -H "Content-Type: video/mp4" --data-binary @/tmp/motiq-e2e-move.mp4 -o /tmp/motiq-e2e-move.json
+SEEN="$(python3 - <<'PY'
+import json
+d = json.load(open("/tmp/motiq-e2e-move.json"))
+assert d.get("ok"), d
+summary = d.get("summary") or ""
+sentence = "Put the orange screw into the blue bucket."
+if sentence not in summary:
+    raise SystemExit("visible move was not learned: " + summary[:300])
+if "did not see a clear move" in summary:
+    raise SystemExit("visible move was treated as a miss")
+print(summary)
+PY
+)"
+cd "$ROOT/groky-app"
+SEEN="$SEEN" npx --yes tsx -e '
+import { goalToVoiceCommand, skillFromVoice } from "./src/skills/fromVoice.ts";
+const cmd = goalToVoiceCommand(process.env.SEEN || "");
+if (!cmd || cmd.calls[0]?.name !== "arm_pick_and_place") throw new Error("not a pick: " + JSON.stringify(cmd));
+const doc = skillFromVoice(cmd, "skill_e2e_seen_move");
+if (!doc) throw new Error("null skill");
+const steps = doc.steps.map((s) => s.action).join(",");
+if (steps !== "DETECT,PICK,PLACE") throw new Error(steps);
+console.log("seen skill", doc.skill.name, steps);
+'
 
 echo "E2E video→skill path OK"

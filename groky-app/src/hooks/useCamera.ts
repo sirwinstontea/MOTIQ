@@ -7,7 +7,7 @@ import { setArmLooker } from '../robot/runtime';
 import type { SkillDoc } from '../skills';
 import { skillFromRecording, teachReady } from '../skills/fromVision';
 import { armSimKnown, devices } from '../devices';
-import { cameraStartsOn, desktopBackend, isMotiqDesktop, teachMissingHint, teachMissingTitle } from '../lib/desktopConfig';
+import { cameraMissedMove, cameraStartsOn, desktopBackend, isMotiqDesktop, teachMissingHint, teachMissingTitle } from '../lib/desktopConfig';
 import { learnedSkillRunsNow } from '../lib/simStack';
 import { useNotify } from './useNotify';
 import type { Voice } from './useVoice';
@@ -167,7 +167,7 @@ export function useCamera(
         id: learnId,
         kind: 'think',
         title: 'Learning the skill from your video',
-        detail: 'Uploading the recording, extracting keyframes and speech, then Grok writes the skill.json',
+        detail: 'Watching the demonstration.',
         active: true,
       });
       // show a mid-step so a slow teach server doesn't look stuck after "Recorded"
@@ -178,7 +178,7 @@ export function useCamera(
           id: learnId,
           kind: 'think',
           title: 'Learning the skill from your video',
-          detail: `Still working (${secs}s): keyframes, speech, actions → skill.json`,
+          detail: `Still working (${secs}s).`,
           active: true,
         });
       }, 1000);
@@ -188,7 +188,7 @@ export function useCamera(
       } finally {
         clearInterval(learnTick);
       }
-      const missed = out.summary.startsWith('The camera did not see a clear move.');
+      const missed = cameraMissedMove(out.summary);
       voice.progress({
         id: learnId,
         kind: 'think',

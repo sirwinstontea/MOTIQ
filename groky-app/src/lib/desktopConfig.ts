@@ -89,6 +89,11 @@ export function teachMissingTitle(desktop: boolean): string {
   return desktop ? 'Show Motion is not ready yet' : 'Show Motion needs teach';
 }
 
+/** True when the picture had no tracked move, even if a task line is wrapped around that sentence. */
+export function cameraMissedMove(summary: string): boolean {
+  return summary.includes('The camera did not see a clear move.');
+}
+
 export function cameraMissingHint(desktop: boolean): string {
   return desktop ? 'The camera is still starting.' : 'The camera is not running.';
 }
