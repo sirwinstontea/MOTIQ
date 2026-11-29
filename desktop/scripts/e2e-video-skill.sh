@@ -68,20 +68,12 @@ echo "teach_speech=$TEACH_SPEECH"
 echo "== skill draft from the teach response =="
 cd "$ROOT/groky-app"
 DOC="$(TEACH_SPEECH="$TEACH_SPEECH" npx --yes tsx -e '
-import { skillFromVoice } from "./src/skills/fromVoice.ts";
+import { goalToVoiceCommand, skillFromVoice } from "./src/skills/fromVoice.ts";
 const text = (process.env.TEACH_SPEECH || "").trim();
-if (!text) throw new Error("empty teach speech");
-const object = /screw|vite|orange/.test(text.toLowerCase()) ? "orange screw" : text;
-const destination = /bucket|secchio|blue/.test(text.toLowerCase()) ? "blue bucket" : "delivery zone";
-const doc = skillFromVoice({
-  id: "vid",
-  text,
-  calls: [{ name: "arm_pick_and_place", args: { object, destination } }],
-}, "skill_e2e_video_smoke");
+const cmd = goalToVoiceCommand(text);
+if (!cmd) throw new Error("teach speech is not a task this computer can draft: " + text.slice(0, 160));
+const doc = skillFromVoice(cmd, "skill_e2e_video_smoke");
 if (!doc) throw new Error("null skill");
-if (!doc.intent.natural_language_instruction.includes(text.slice(0, 24))) {
-  throw new Error("skill was not drafted from the teach speech");
-}
 process.stdout.write(JSON.stringify(doc));
 ')"
 echo "$DOC" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['skill']['id'], [s['action'] for s in d['steps']])"

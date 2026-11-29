@@ -33,11 +33,12 @@ jobs:
         run: |
           npm ci
           npm run build:web
-      - name: Voice hearing tests
+      - name: Voice to skill tests
         working-directory: groky-app
         run: |
           npm ci
           npm run test:voice
+          npm run test:voice-skill
       - name: Runtime helper smoke
         working-directory: desktop
         run: |

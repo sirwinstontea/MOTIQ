@@ -1,7 +1,7 @@
 // Voice tool calls → skill.json (no Expo / network).
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
-import { skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { validateSkill } from '../src/skills/index';
 
 let failed = 0;
@@ -52,6 +52,33 @@ check('non-robot-only command yields null', () => {
     calls: [{ name: 'vision_look', args: {} }],
   };
   assert.equal(skillFromVoice(cmd, 'skill_voice_test_2'), null);
+});
+
+check('a put-in sentence becomes a pick and place skill', () => {
+  const cmd = goalToVoiceCommand('Put the orange screw in the blue bucket.');
+  assert.ok(cmd);
+  assert.equal(cmd!.calls[0].args.object, 'orange screw');
+  assert.equal(cmd!.calls[0].args.destination, 'blue bucket');
+  const doc = skillFromVoice(cmd!, 'skill_goal_text');
+  assert.ok(doc);
+  assert.equal(validateSkill(doc!).errors.length, 0);
+});
+
+check('a teach summary uses the quoted goal, not the YOLO report', () => {
+  const summary = [
+    'The task (Grok\'s reading of the YOLO report):',
+    'Their goal for this demonstration: "Put the orange screw in the blue bucket."',
+    '',
+    'Objects in the scene: none recognised.',
+  ].join('\n');
+  const cmd = goalToVoiceCommand(summary);
+  assert.ok(cmd);
+  assert.equal(cmd!.text, 'Put the orange screw in the blue bucket.');
+  assert.equal(cmd!.calls[0].args.destination, 'blue bucket');
+});
+
+check('an unclear sentence does not invent a skill', () => {
+  assert.equal(goalToVoiceCommand('Move the arm a bit.'), null);
 });
 
 check('unknown object is kept with uncertainty note', () => {

@@ -21,6 +21,7 @@ import {
   type Icon,
 } from './index';
 import template from './templates/pick_place_ur5e.json';
+import { goalToVoiceCommand, skillFromVoice } from './fromVoice';
 import type { Device, EnvObject, PrimitiveCall, SkillDoc, SkillStep } from './schema';
 
 const MODEL = process.env.EXPO_PUBLIC_GROK_SKILL_MODEL || env.visionModel;
@@ -396,10 +397,25 @@ function problems(doc: SkillDoc): string[] {
 
 export type Generated = { doc: SkillDoc; problems: string[]; repaired: boolean };
 
-// current = the editor's draft; if it already has steps, Grok refines it instead of starting over
-export async function generateSkill(prompt: string, current?: SkillDoc): Promise<Generated> {
-  const refine = !!current?.steps.length;
-  const id = current?.skill.id || newSkillId();
+// Clear "put X in Y" tasks still become a draft when the xAI key is missing or the call fails.
+function localFromPrompt(prompt: string, id: string): SkillDoc | null {
+  const cmd = goalToVoiceCommand(prompt);
+  if (!cmd) return null;
+  const doc = skillFromVoice(cmd, id);
+  if (!doc) return null;
+  doc.skill.source = { type: 'goal_text', prompt: cmd.text };
+  doc.interpretation = {
+    ...(doc.interpretation ?? { status: 'draft', human_review_required: true }),
+    model: 'local',
+    uncertainties: [
+      ...(doc.interpretation?.uncertainties ?? []),
+      'Drafted on this computer from the task sentence. An xAI key writes richer skills.',
+    ],
+  };
+  return doc;
+}
+
+async function generateWithGrok(prompt: string, current: SkillDoc | undefined, refine: boolean, id: string): Promise<Generated> {
   const user = refine
     ? `Current draft:\n${JSON.stringify(compact(current!))}\n\nChange requested: ${prompt}`
     : `Task: ${prompt}`;
@@ -425,4 +441,19 @@ export async function generateSkill(prompt: string, current?: SkillDoc): Promise
     repaired = true;
   }
   return { doc, problems: left, repaired };
+}
+
+// current = the editor's draft; if it already has steps, Grok refines it instead of starting over
+export async function generateSkill(prompt: string, current?: SkillDoc): Promise<Generated> {
+  const refine = !!current?.steps.length;
+  const id = current?.skill.id || newSkillId();
+  try {
+    return await generateWithGrok(prompt, current, refine, id);
+  } catch (err) {
+    if (!refine) {
+      const local = localFromPrompt(prompt, id);
+      if (local) return { doc: local, problems: problems(local), repaired: false };
+    }
+    throw err;
+  }
 }

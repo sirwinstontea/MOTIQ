@@ -167,3 +167,32 @@ export function skillFromVoice(cmd: VoiceCommand, skillId: string): SkillDoc | n
   const out = normalizeSkill(doc);
   return validateSkill(out).errors.length || deviceOf(out) !== device ? null : out;
 }
+
+const PICK_THEN_PUT =
+  /pick(?:\s+up)?\s+(?:the\s+)?(.+?)\s+and\s+(?:put|place|drop)\s+(?:it\s+)?(?:in|into|on|onto)\s+(?:the\s+)?(.+?)(?:[.!]|$)/i;
+const PUT = /(?:put|place|drop)\s+(?:the\s+)?(.+?)\s+(?:in|into|on|onto)\s+(?:the\s+)?(.+?)(?:[.!]|$)/i;
+
+function clip(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+// A demonstration goal or a spoken "put X in Y" becomes the same tool call a voice session would have run.
+// Used when Grok is unavailable, so a clear task still becomes a skill on this computer.
+export function goalToVoiceCommand(text: string): VoiceCommand | null {
+  const quoted = text.match(/their goal for this demonstration:\s*"([^"]+)"/i);
+  const sources = [quoted?.[1], text].filter((s): s is string => !!s && s.trim().length > 0);
+  for (const source of sources) {
+    const match = source.match(PICK_THEN_PUT) || source.match(PUT);
+    if (!match) continue;
+    const object = clip(match[1]);
+    const destination = clip(match[2]);
+    if (!object || !destination || object.length > 80 || destination.length > 80) continue;
+    const sentence = clip(quoted?.[1] || match[0]);
+    return {
+      id: 'goal',
+      text: sentence,
+      calls: [{ name: 'arm_pick_and_place', args: { object, destination } }],
+    };
+  }
+  return null;
+}
