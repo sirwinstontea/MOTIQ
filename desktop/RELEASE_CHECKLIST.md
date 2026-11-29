@@ -19,6 +19,8 @@ Windows/macOS release runners or a clean VM.
 
 ## Release-runner proof still required
 
+Pull request CI builds `MotiqSetup-*.exe` on `windows-latest` and the disk image plus zip on `macos-latest`. A green job is the build proof. A clean-machine first launch is still separate.
+
 ### Windows (`windows-latest`)
 - [ ] `MotiqSetup-*.exe` built by `.github/workflows/desktop-release.yml`
 - [ ] `latest.yml` + blockmap uploaded

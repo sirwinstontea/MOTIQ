@@ -1,4 +1,5 @@
-# PR smoke for Motiq Desktop (no installers — those run on v* tags).
+# PR smoke for Motiq Desktop. Linux runs the packaged voice/video path.
+# Windows and macOS build the installers on their own runners. They are unsigned.
 name: Desktop CI
 
 on:
@@ -71,3 +72,56 @@ jobs:
         working-directory: desktop
         run: |
           xvfb-run -a bash scripts/smoke-appimage-e2e.sh
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Build MotiqSetup.exe
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:web
+          npx electron-builder --win nsis --publish never
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: motiq-windows
+          if-no-files-found: error
+          path: |
+            desktop/dist/MotiqSetup-*.exe
+            desktop/dist/latest.yml
+            desktop/dist/*.blockmap
+
+  build-macos:
+    runs-on: macos-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Build MOTIQ.dmg and zip
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:web
+          npx electron-builder --mac --publish never
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: motiq-macos
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/latest-mac.yml
+            desktop/dist/*.blockmap

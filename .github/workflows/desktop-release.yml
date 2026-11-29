@@ -67,6 +67,8 @@ jobs:
 
   build-macos:
     runs-on: macos-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -79,7 +81,7 @@ jobs:
         run: |
           npm ci
           npm run build:web
-          npx electron-builder --mac dmg --publish never
+          npx electron-builder --mac --publish never
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
