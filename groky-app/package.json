@@ -40,6 +40,8 @@
     "lint": "eslint App.tsx src",
     "typecheck": "tsc --noEmit",
     "test:voice": "npx --yes tsx scripts/test-voice-hearing.ts",
+    "test:voice-skill": "npx --yes tsx scripts/test-voice-to-skill.ts",
+    "test:vision-helpers": "npx --yes tsx --import ./scripts/stubs/register-stubs.mjs scripts/test-vision-helpers.ts",
     "format": "prettier --write App.tsx \"src/**/*.{ts,tsx}\""
   },
   "private": true

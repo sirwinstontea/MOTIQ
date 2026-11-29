@@ -1,0 +1,72 @@
+// Voice tool calls → skill.json (no Expo / network).
+// Run: npx tsx scripts/test-voice-to-skill.ts
+import assert from 'node:assert/strict';
+import { skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { validateSkill } from '../src/skills/index';
+
+let failed = 0;
+const check = (name: string, fn: () => void) => {
+  try {
+    fn();
+    console.log(`ok  ${name}`);
+  } catch (e: any) {
+    failed += 1;
+    console.error(`FAIL ${name}\n  ${e.message}`);
+  }
+};
+
+check('isRobotTool filters non-arm tools', () => {
+  assert.equal(isRobotTool('arm_pick'), true);
+  assert.equal(isRobotTool('arm_pick_and_place'), true);
+  assert.equal(isRobotTool('stop'), false);
+  assert.equal(isRobotTool('vision_look'), false);
+  assert.equal(isRobotTool('run_skill'), false);
+});
+
+check('pick_and_place voice command becomes a valid draft skill', () => {
+  const cmd: VoiceCommand = {
+    id: 'c1',
+    text: 'Put the orange screw in the blue bucket.',
+    calls: [
+      {
+        name: 'arm_pick_and_place',
+        args: { object: 'orange screw', destination: 'blue bucket' },
+      },
+    ],
+  };
+  const doc = skillFromVoice(cmd, 'skill_voice_test_1');
+  assert.ok(doc, 'expected a skill document');
+  assert.equal(doc!.skill.source?.type, 'voice');
+  assert.equal(doc!.interpretation?.status, 'draft');
+  assert.ok(doc!.steps.some((s) => s.action === 'PICK'));
+  assert.ok(doc!.steps.some((s) => s.action === 'PLACE'));
+  const v = validateSkill(doc!);
+  assert.equal(v.errors.length, 0, v.errors.join('; '));
+  assert.ok(voiceSignature(cmd.calls).includes('arm_pick_and_place'));
+});
+
+check('non-robot-only command yields null', () => {
+  const cmd: VoiceCommand = {
+    id: 'c2',
+    text: 'What do you see?',
+    calls: [{ name: 'vision_look', args: {} }],
+  };
+  assert.equal(skillFromVoice(cmd, 'skill_voice_test_2'), null);
+});
+
+check('unknown object is kept with uncertainty note', () => {
+  const cmd: VoiceCommand = {
+    id: 'c3',
+    text: 'Pick up the red cube.',
+    calls: [{ name: 'arm_pick', args: { object: 'red cube' } }],
+  };
+  const doc = skillFromVoice(cmd, 'skill_voice_test_3');
+  assert.ok(doc);
+  assert.ok((doc!.interpretation?.uncertainties?.length ?? 0) > 0);
+});
+
+if (failed) {
+  console.error(`\n${failed} failed`);
+  process.exit(1);
+}
+console.log('\nall voice→skill checks passed');

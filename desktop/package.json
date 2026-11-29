@@ -6,6 +6,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
+    "dev:ui": "vite --config vite.config.ts",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win nsis",
@@ -31,17 +32,39 @@
       {
         "from": "../bridge",
         "to": "motiq/bridge",
-        "filter": ["**/*", "!**/__pycache__/**", "!**/.env", "!**/.env.*"]
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/.venv/**",
+          "!**/venv/**",
+          "!**/.env",
+          "!**/.env.*"
+        ]
       },
       {
         "from": "../robot_controller",
         "to": "motiq/robot_controller",
-        "filter": ["**/*", "!**/__pycache__/**", "!**/runs/**", "!**/.env", "!**/.env.*"]
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/.venv/**",
+          "!**/venv/**",
+          "!**/runs/**",
+          "!**/.env",
+          "!**/.env.*"
+        ]
       },
       {
         "from": "../robot-chooser",
         "to": "motiq/robot-chooser",
-        "filter": ["**/*", "!**/__pycache__/**", "!**/.env", "!**/.env.*"]
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/.venv/**",
+          "!**/venv/**",
+          "!**/.env",
+          "!**/.env.*"
+        ]
       },
       {
         "from": "../computer-vision",
@@ -50,6 +73,8 @@
           "**/*",
           "!**/training/**",
           "!**/__pycache__/**",
+          "!**/.venv/**",
+          "!**/venv/**",
           "!**/logs/**",
           "!**/.env",
           "!**/.env.*"
@@ -58,7 +83,14 @@
       {
         "from": "../computer-vision-to-app",
         "to": "motiq/computer-vision-to-app",
-        "filter": ["**/*", "!**/__pycache__/**", "!**/.env", "!**/.env.*"]
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/.venv/**",
+          "!**/venv/**",
+          "!**/.env",
+          "!**/.env.*"
+        ]
       },
       {
         "from": "scripts/start_stack.py",
@@ -67,7 +99,9 @@
     ],
     "asar": true,
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "signAndEditExecutable": false
     },
     "nsis": {
@@ -77,19 +111,35 @@
       "artifactName": "MotiqSetup-${version}.${ext}"
     },
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "identity": null
     },
     "linux": {
-      "target": ["AppImage"],
+      "target": [
+        "AppImage"
+      ],
       "category": "Science"
     }
   },
   "dependencies": {
-    "electron-store": "^8.2.0"
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "electron-store": "^8.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-native-safe-area-context": "^5.11.1",
+    "react-native-web": "^0.21.4"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
   }
 }

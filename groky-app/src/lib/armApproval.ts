@@ -91,7 +91,10 @@ const YES =
   /^(go ahead|do it|sounds good|let's go|ok vai|va bene|d'accord|de acuerdo|pode ser|all right|alright|yes please|yeah|yep|yup|yes|sure|okay|ok|go|approve|approved|confirm|confirmed|proceed|si|sì|sí|sim|vai|procedi|certo|fallo|oui|ouais|vas-y|ja|genau|klar|machen|los|vale|adelante|claro|dale|por favor|evet|tamam|vâng|vang|được|duoc|có|co|ya|iya|baik|oké|oke|да|хорошо|ладно|хорошо да|نعم|أيوة|ايوة|أجل|اجل|حسنا|حسناً|हां|हाँ|जी|जी हाँ|হ্যাঁ|ঠিক আছে|はい|ええ|うん|よし|お願い|いいよ|是|好|好的|可以|行|行吧|中|네|예|좋아|응|그래)(?=\s|$)/u;
 
 const NO =
-  /^(do not|don't|hold on|pas maintenant|nope|cancel|wait|stop|no|annulla|aspetta|fermo|ferma|non|nono|nah|nein|stopp|warte|abbrechen|cancelar|espera|para|alto|não|nao|cancela|hayır|hayir|dur|không|khong|đừng|dung|tidak|jangan|batal|нет|не|стоп|отмена|لا|لأ|توقف|ألغ|नहीं|नही|रुक|না|থাম|いいえ|やめて|だめ|ダメ|キャンセル|待って|不|不要|别|取消|停下|아니요|아니|취소|멈춰|그만)(?=\s|$)/u;
+  /^(do not|don't|hold on|pas maintenant|nope|cancel|wait|stop|no|not|never|annulla|aspetta|fermo|ferma|non|nono|nah|nein|stopp|warte|abbrechen|cancelar|espera|para|alto|não|nao|cancela|hayır|hayir|dur|không|khong|đừng|dung|tidak|jangan|batal|нет|не|стоп|отмена|لا|لأ|توقف|ألغ|नहीं|नही|रुक|না|থাম|いいえ|やめて|だめ|ダメ|キャンセル|待って|不|不要|别|取消|停下|아니요|아니|취소|멈춰|그만)(?=\s|$)/u;
+
+// Negation anywhere in a short reply — "not on the real arm", "never on the real arm".
+const NEGATES = /\b(not|never|don't|do not|no|non|nein|não|nao|нет|не|لا|ない|不|别|절대|jangan|không|khong)\b/;
 
 // "in simulation", "RoboDK", "on the real arm", "for real", "simulazione", "braccio reale".
 // Bare "sim" is Portuguese for yes, so it is not treated as the simulator.
@@ -99,6 +102,8 @@ const SIM =
   /\b(simulation|simulated|simulator|robodk|ursim|virtuale?|simulazione|simulato|simulata|simulatore)\b|\b(?:in|the) sim\b/;
 const REAL = /\b(real|physical|reale|vero|fisico|fisica)\b/;
 const targetIn = (text: string): Target | 'both' | null => {
+  // A negated place ("not on the real arm") is not a target choice.
+  if (NEGATES.test(text) && (SIM.test(text) || REAL.test(text))) return null;
   const s = SIM.test(text);
   const r = REAL.test(text);
   return s && r ? 'both' : s ? 'sim' : r ? 'real' : null;
@@ -143,11 +148,16 @@ export function userSaid(
   if (!text || !plan) return null;
   const where = isShortApproval(text) ? targetIn(text) : null;
   if (plan.state === 'pending') {
-    if (isNo(text)) return reject(), 'rejected';
+    if (isNo(text) || (NEGATES.test(text) && isShortApproval(text) && !isYes(text))) {
+      return reject(), 'rejected';
+    }
     if (where === 'both') return 'need_target';
-    // "simulation", "on the real arm", "yes, in RoboDK": an answer with a place approves it there
-    if (where && (plan.choice || where === plan.target)) return approve(via, where), 'approved';
+    // Place alone is not approval — need an explicit yes (or "in simulation" / "on the real arm"
+    // only when it clearly pairs with confirmation via isYes, e.g. "yes, simulation").
+    if (where && isYes(text)) return approve(via, where) ? 'approved' : 'need_target';
     if (isYes(text)) return approve(via) ? 'approved' : 'need_target';
+    // Pure place answer when a choice is required: "simulation" / "real arm" after they were asked where.
+    if (where && plan.choice && !NEGATES.test(text)) return approve(via, where), 'approved';
     expire(); // they answered with something else (a change, a new task): Motion proposes again
     return 'new_request';
   }

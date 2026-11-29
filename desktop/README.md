@@ -29,21 +29,23 @@ Physical arms need a separate manufacturer driver/adapter (out of scope for this
 ## Develop
 
 ```bash
-# 1. Create venvs (once)
+# 1. Create venvs (once) — for local/dev only. Packaged builds will ship a relocatable Python (P3).
 cd robot_controller && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" && cd ..
 python3 computer-vision-to-app/run.py setup   # or computer-vision/setup.sh
 
-# 2. Desktop shell
+# 2. Desktop shell (Vite React UI — no Expo)
 cd desktop && npm install
+npm run build:web            # Vite → renderer/
 npm start                    # starts stack + Electron
-# or: MOTIQ_UI_URL=http://127.0.0.1:8081 npm start   with Expo web running
+# UI hot reload: npm run dev:ui  then MOTIQ_UI_URL=http://127.0.0.1:5173 npm start
 ```
 
 Cross-platform stack without Electron:
 
 ```bash
-BRIDGE_KEY=dev-secret-key BACKEND=robodk_sim VISION_MODE=synthetic \
+BRIDGE_KEY=dev-secret-key BACKEND=mock VISION_MODE=synthetic \
   python3 desktop/scripts/start_stack.py
+# Prefer BACKEND=mock when RoboDK is not installed; use robodk_sim when it is.
 ```
 
 ## Build installers (unsigned)
@@ -51,13 +53,13 @@ BRIDGE_KEY=dev-secret-key BACKEND=robodk_sim VISION_MODE=synthetic \
 ```bash
 cd desktop
 npm install
-npm run build:web    # Expo web → renderer/ (placeholder if export unavailable)
+npm run build:web    # Vite React UI → renderer/ (no Expo)
 npm run dist:win     # MotiqSetup-*.exe
 npm run dist:mac     # .dmg
 npm run dist:linux   # AppImage
 ```
 
-Installer extracts runtimes into the app directory and does not leave training notebooks or Metro on the machine. Packaged trees **exclude** `.env` / `.env.*` so local API keys are never baked into the installer. **Include** `robot_controller/.venv` and `computer-vision/.venv` when you run `npm run dist:*` (create them first) so the packaged app can start the stack without a system Python. The desktop stack binds vision, teach, chooser, controller and bridge to **127.0.0.1** only; quitting Motiq waits for those processes to exit.
+Installer does not leave training notebooks or Metro on the machine. Packaged trees **exclude** `.env` / `.env.*` and **exclude** `.venv` (venvs are not relocatable). A relocatable Python runtime is the P3 follow-up. The desktop stack binds vision, teach, chooser, controller and bridge to **127.0.0.1** only; quitting Motiq waits for those processes to exit.
 
 ## Import any RoboDK arm (CLI)
 

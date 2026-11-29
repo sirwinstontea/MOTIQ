@@ -1,5 +1,5 @@
 /**
- * MOTIQ desktop shell: starts the local Python stack, then loads the Expo web UI.
+ * MOTIQ desktop shell: starts the local Python stack, then loads the Vite React UI.
  * Unsigned Electron build — SmartScreen / Gatekeeper may warn.
  */
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
@@ -223,7 +223,7 @@ async function createWindow() {
     } catch (e) {
       const html = `<html><body style="font-family:system-ui;padding:2rem;background:#04112b;color:#e8eefc">
         <h1>MOTIQ</h1>
-        <p>UI bundle not built yet. Run <code>npm run build:web</code> in desktop/, or start Expo web on :8081.</p>
+        <p>UI bundle not built yet. Run <code>npm run build:web</code> in desktop/, or <code>npm run dev:ui</code> for Vite on :5173.</p>
         <p>${String(e.message || e)}</p>
         <p>Local stack is starting with loopback backends. Configure your API key in the first-run wizard.</p>
       </body></html>`;

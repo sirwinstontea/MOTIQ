@@ -120,6 +120,32 @@ check('userSaid treats a new Japanese task as new_request', () => {
   assert.equal(currentPlan()?.state, 'expired');
 });
 
+check('not on the real arm is rejection, not approval', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick'], { choice: true, target: 'sim' });
+  assert.equal(userSaid('not on the real arm', 'voice'), 'rejected');
+  assert.equal(currentPlan()?.state, 'rejected');
+});
+
+check('never on the real arm is rejection', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick'], { choice: true });
+  assert.equal(userSaid('never on the real arm', 'typed'), 'rejected');
+});
+
+check('bare real? is not an approval without choice context', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick'], { choice: false, target: 'sim' });
+  assert.equal(userSaid('real?', 'voice'), 'new_request');
+});
+
+check('yes in simulation approves sim when choice is open', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick'], { choice: true });
+  assert.equal(userSaid('yes, in simulation', 'voice'), 'approved');
+  assert.equal(currentPlan()?.target, 'sim');
+});
+
 if (failed) {
   console.error(`\n${failed} failed`);
   process.exit(1);

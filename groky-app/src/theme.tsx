@@ -49,12 +49,13 @@ const light: Colors = {
   scrim: 'rgba(0,0,0,0.45)',
 };
 
+// Desktop (Vite + @fontsource) and Expo both resolve these CSS family names.
 export const fonts = {
-  regular: 'Inter_400Regular',
-  medium: 'Inter_500Medium',
-  semibold: 'Inter_600SemiBold',
-  bold: 'Inter_700Bold',
-  mono: 'JetBrainsMono_500Medium',
+  regular: 'Inter',
+  medium: 'Inter',
+  semibold: 'Inter',
+  bold: 'Inter',
+  mono: 'JetBrains Mono',
 };
 
 // type scale from the design system (letterSpacing in px = em * size)
