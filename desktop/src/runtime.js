@@ -193,7 +193,7 @@ async function ensureRuntime(hooks = {}) {
 
   const triple = pbsTriple();
   if (!triple) {
-    throw new Error(`Unsupported platform for relocatable Python: ${process.platform}/${process.arch}`);
+    throw new Error(`This computer cannot run Motiq (${process.platform}/${process.arch}).`);
   }
 
   const root = runtimeRoot();
@@ -205,16 +205,16 @@ async function ensureRuntime(hooks = {}) {
   const url = `${PBS_PREFIX}/${name}`;
   const archive = path.join(tmpDir, name);
 
-  hooks.onStatus?.(`Downloading Python ${PBS_PY}…`);
+  hooks.onStatus?.('Preparing Motiq…');
   // Resume: keep a partial file if length matches? Prefer re-download into .part then rename.
   const part = `${archive}.part`;
   await downloadFile(url, part, hooks.onProgress);
   fs.renameSync(part, archive);
 
-  hooks.onStatus?.('Verifying Python runtime…');
+  hooks.onStatus?.('Checking the download…');
   await verifyArchiveSha256(archive, name);
 
-  hooks.onStatus?.('Extracting Python runtime…');
+  hooks.onStatus?.('Setting up Motiq…');
   // Archives unpack to a top-level `python/` directory.
   if (fs.existsSync(destDir)) {
     fs.rmSync(destDir, { recursive: true, force: true });
@@ -239,8 +239,8 @@ async function ensureRuntime(hooks = {}) {
   }
 
   const py = bundledPython();
-  if (!py) throw new Error('Python runtime extracted but binary not found');
-  hooks.onStatus?.('Python runtime ready');
+  if (!py) throw new Error('Setup finished, but Motiq could not start.');
+  hooks.onStatus?.('Setup ready');
   return py;
 }
 
@@ -253,7 +253,7 @@ async function bootstrapRuntimePackages(python, motiqRoot, onStatus) {
   const marker = path.join(runtimeRoot(), '.pkgs-ok');
   if (fs.existsSync(marker)) return;
 
-  onStatus?.('Installing Motiq Python packages…');
+  onStatus?.('Installing Motiq…');
   const pip = async (args) => run(python, ['-m', 'pip', ...args]);
   await pip(['install', '--upgrade', 'pip', 'setuptools', 'wheel']);
 
@@ -275,7 +275,7 @@ async function bootstrapRuntimePackages(python, motiqRoot, onStatus) {
   }
 
   fs.writeFileSync(marker, new Date().toISOString());
-  onStatus?.('Python packages ready');
+  onStatus?.('Motiq is ready to start');
 }
 
 function trainingMarker() {
@@ -316,7 +316,7 @@ async function ensureTrainingPack(python, motiqRoot, hooks = {}) {
     return { ok: true, already: true };
   }
   if (!python || !fs.existsSync(python)) {
-    throw new Error('Python runtime required before installing the training pack');
+    throw new Error('Finish setup before training.');
   }
   const reqCandidates = [
     path.join(motiqRoot, 'requirements-training.txt'),
@@ -327,7 +327,7 @@ async function ensureTrainingPack(python, motiqRoot, hooks = {}) {
     throw new Error('requirements-training.txt missing from the Motiq install');
   }
 
-  hooks.onStatus?.('Downloading training pack (PyTorch)… this can take several minutes');
+  hooks.onStatus?.('Downloading the training pack… this can take several minutes');
   const pip = async (args) => run(python, ['-m', 'pip', ...args]);
   await pip(['install', '--upgrade', 'pip', 'setuptools', 'wheel']);
   await pip(['install', '-r', req]);

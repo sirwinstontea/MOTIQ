@@ -108,21 +108,19 @@ async function startStack() {
 
   if (needsRuntimeDownload(app.isPackaged)) {
     try {
-      setStatus('Downloading relocatable Python…');
+      setStatus('Preparing Motiq…');
       await ensureRuntime({
         onStatus: setStatus,
-        onProgress: (f) => setStatus(`Downloading Python… ${Math.round(f * 100)}%`),
+        onProgress: (f) => setStatus(`Preparing Motiq… ${Math.round(f * 100)}%`),
       });
       const py = findPython(root, { packaged: true }).python;
       if (py) {
         await bootstrapRuntimePackages(py, root, setStatus);
       }
     } catch (err) {
-      setStatus('Python runtime download failed');
-      dialog.showErrorBox(
-        'MOTIQ',
-        `Could not download the relocatable Python runtime.\n\n${err && err.message ? err.message : err}\n\nCheck your network and reopen Motiq, or run from a development checkout with venvs.`,
-      );
+      console.error('[runtime] download', err);
+      setStatus('Setup could not finish');
+      dialog.showErrorBox('MOTIQ', 'Motiq could not finish setup. Check the network and open Motiq again.');
       return;
     }
   } else if (app.isPackaged) {
@@ -132,18 +130,19 @@ async function startStack() {
         await bootstrapRuntimePackages(py, root, setStatus);
       } catch (err) {
         console.error('[runtime] package bootstrap', err);
-        setStatus('Python package setup failed — see diagnostics');
+        setStatus('Setup could not finish');
       }
     }
   }
 
   const found = findPython(root, { packaged: app.isPackaged });
   if (!found.python) {
-    dialog.showErrorBox('MOTIQ', 'Python runtime not found.');
+    dialog.showErrorBox('MOTIQ', 'Motiq is not ready yet. Open it again.');
     return;
   }
   if (!fs.existsSync(script)) {
-    dialog.showErrorBox('MOTIQ', `Stack launcher missing: ${script}`);
+    console.error('[stack] missing launcher', script);
+    dialog.showErrorBox('MOTIQ', 'Motiq could not start. Open it again.');
     return;
   }
 
@@ -194,8 +193,9 @@ async function startStack() {
   proc.on('error', (err) => {
     console.error('[stack] spawn error', err);
     if (stackProc === proc) stackProc = null;
-    setStatus('Failed to start services');
-    dialog.showErrorBox('MOTIQ', `Failed to start the local stack: ${err.message}`);
+    console.error('[stack] start', err);
+    setStatus('Motiq could not start');
+    dialog.showErrorBox('MOTIQ', 'Motiq could not start. Open it again.');
   });
   proc.on('exit', (code) => {
     console.log('[stack] exited', code);
@@ -450,7 +450,7 @@ ipcMain.handle('motiq:ensure-training-pack', async () => {
   const root = motiqRoot();
   const found = findPython(root, { packaged: app.isPackaged });
   if (!found.python) {
-    return { ok: false, error: 'Python runtime not found' };
+    return { ok: false, error: 'Motiq is not ready yet. Open it again.' };
   }
   try {
     // Packaged trees always use the relocatable runtime; unpackaged may use a venv.
@@ -460,9 +460,9 @@ ipcMain.handle('motiq:ensure-training-pack', async () => {
     const result = await ensureTrainingPack(found.python, root, { onStatus: setStatus });
     return { ok: true, ...result };
   } catch (err) {
-    const message = err && err.message ? err.message : String(err);
+    console.error('[runtime] training pack', err);
     setStatus('Training pack install failed');
-    return { ok: false, error: message };
+    return { ok: false, error: 'The training pack could not be installed.' };
   }
 });
 
@@ -499,7 +499,7 @@ function setupAutoUpdater() {
       console.warn('[updater]', err && err.message ? err.message : err);
     });
     autoUpdater.checkForUpdates().catch((err) => {
-      // No release yet. Do not replace "Downloading Python…" or "Starting controller..." with Ready.
+      // No release yet. Do not replace "Preparing Motiq…" or "Starting the camera..." with Ready.
       if (isNoPublishedReleaseError(err)) {
         setStatus(keepStatusOnUpdaterMiss(statusText));
         return;

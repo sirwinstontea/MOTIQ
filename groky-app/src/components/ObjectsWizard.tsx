@@ -34,7 +34,7 @@ export default function ObjectsWizard() {
     return (
       <View style={s.box}>
         <Text style={s.title}>Your objects</Text>
-        <Text style={s.hint}>Connect the arm bridge to register custom object names for vision and skills.</Text>
+        <Text style={s.hint}>The arm is still starting.</Text>
       </View>
     );
   }
@@ -65,9 +65,7 @@ export default function ObjectsWizard() {
     if (r.ok) {
       setRows(r.objects.length ? r.objects : cleaned);
       setMsg({
-        text: `Saved ${r.objects.length} object(s). YOLO-World vocab updated${
-          r.scenes_updated?.length ? `; scene labels merged (${r.scenes_updated.length} file(s))` : ''
-        }. Restart vision to load open-vocab classes.`,
+        text: `Saved ${r.objects.length} objects. Open Motiq again to use the new names.`,
       });
     } else setMsg({ text: r.message, bad: true });
   };
@@ -78,7 +76,7 @@ export default function ObjectsWizard() {
       return;
     }
     setTrainBusy(true);
-    setMsg({ text: 'Downloading the training pack (PyTorch)… keep Motiq open.' });
+    setMsg({ text: 'Downloading the training pack… keep Motiq open.' });
     const r = await window.motiqDesktop.ensureTrainingPack();
     setTrainBusy(false);
     if (!r?.ok) {
@@ -97,8 +95,7 @@ export default function ObjectsWizard() {
     <View style={s.box}>
       <Text style={s.title}>Your objects</Text>
       <Text style={s.hint}>
-        Fast path: name what Motiq should recognise. Uses YOLO-World (no training). Improve accuracy downloads a local
-        training pack only when you ask — several GB, GPU preferred.
+        Name what Motiq should recognise. Training is optional and downloads a large pack only when you ask.
       </Text>
       {rows.map((r, i) => (
         <View key={i} style={s.row}>

@@ -99,6 +99,20 @@ def desktop_vision_flags(mode: str, backend: str) -> list[str]:
     return flags
 
 
+# Words the status bar shows. The process name stays in the log line above it.
+STATUS_LABEL = {
+    "vision": "the camera",
+    "teach": "Show Motion",
+    "chooser": "the arm list",
+    "controller": "the arm",
+    "bridge": "simulation",
+}
+
+
+def status_label(name: str) -> str:
+    return STATUS_LABEL.get(name, "Motiq")
+
+
 def child_exit_action(name: str, restarts: int) -> str:
     """shutdown the stack, restart this service, or leave it stopped."""
     if name in CRITICAL:
@@ -123,11 +137,11 @@ def handle_exited(proc: subprocess.Popen) -> str:
     if action == "restart":
         restart_counts[name] += 1
         print(f"[stack] {name} exited code={code}; starting it again", flush=True)
-        print(f"[stack] status: {name} stopped. Starting it again...", flush=True)
+        print(f"[stack] status: {status_label(name)} stopped. Starting it again...", flush=True)
         argv, cwd, env = spawn_specs[name]
         spawn(name, argv, cwd, env)
         return action
-    print(f"[stack] status: {name} stopped", flush=True)
+    print(f"[stack] status: {status_label(name)} stopped", flush=True)
     return action
 
 
@@ -301,7 +315,7 @@ def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> sub
         e.update(env)
     apply_voice_key_file(e, e.get("MOTIQ_XAI_KEY_FILE"))
     print(f"[stack] {name}: {' '.join(argv)}", flush=True)
-    print(f"[stack] status: Starting {name}...", flush=True)
+    print(f"[stack] status: Starting {status_label(name)}...", flush=True)
     spawn_specs[name] = (list(argv), cwd, env)
     # Stay in this process group so Electron can SIGTERM the whole tree (no start_new_session).
     p = subprocess.Popen(argv, cwd=str(cwd), env=e)

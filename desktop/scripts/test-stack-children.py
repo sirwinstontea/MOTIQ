@@ -16,6 +16,11 @@ assert ss.child_exit_action("teach", 0) == "restart"
 assert ss.child_exit_action("teach", 1) == "restart"
 assert ss.child_exit_action("vision", 2) == "leave"
 assert ss.child_exit_action("chooser", 2) == "leave"
+assert ss.status_label("vision") == "the camera"
+assert ss.status_label("teach") == "Show Motion"
+assert ss.status_label("controller") == "the arm"
+assert ss.status_label("bridge") == "simulation"
+assert "python" not in " ".join(ss.STATUS_LABEL.values()).lower()
 assert ss.ours_is_listening(True, True) is True
 assert ss.ours_is_listening(False, True) is False
 assert ss.ours_is_listening(True, False) is False
