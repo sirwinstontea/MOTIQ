@@ -67,6 +67,7 @@ npm run build:web    # Vite React UI → renderer/ (no Expo)
 npm run dist:win     # MotiqSetup-*.exe (per-user, no elevation)
 npm run dist:mac     # .dmg
 npm run dist:linux   # AppImage
+bash scripts/smoke-appimage.sh   # packaged Linux smoke with a fresh profile
 ```
 
 CI: push a `v*` tag to publish installers, or run **Actions → Desktop release → Run workflow** for a smoke build (artifacts only; leave Publish unchecked). Packaged apps check GitHub Releases for updates via `electron-updater` (unsigned builds may still need OS trust to install).
