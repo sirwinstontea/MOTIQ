@@ -395,19 +395,41 @@ ipcMain.handle('motiq:ensure-training-pack', async () => {
 
 let quitting = false;
 
+function isNoPublishedReleaseError(err) {
+  const msg = String((err && err.message) || err || '');
+  return /No published versions on GitHub/i.test(msg);
+}
+
+function updaterLogger(method, value) {
+  if (isNoPublishedReleaseError(value)) return;
+  const msg = value && value.stack ? value.stack : value;
+  console[method]('[updater]', msg);
+}
+
 function setupAutoUpdater() {
   if (!app.isPackaged) return;
   try {
     // Unsigned builds still check GitHub Releases; install may need user confirmation / OS trust.
     const { autoUpdater } = require('electron-updater');
     autoUpdater.autoDownload = false;
+    autoUpdater.logger = {
+      info: (msg) => updaterLogger('log', msg),
+      warn: (msg) => updaterLogger('warn', msg),
+      error: (msg) => updaterLogger('warn', msg),
+      debug: () => {},
+    };
     autoUpdater.on('update-available', (info) => {
       setStatus(`Update available: ${info.version}`);
     });
     autoUpdater.on('error', (err) => {
+      if (isNoPublishedReleaseError(err)) return;
       console.warn('[updater]', err && err.message ? err.message : err);
     });
     autoUpdater.checkForUpdates().catch((err) => {
+      if (isNoPublishedReleaseError(err)) {
+        setStatus('Ready');
+        return;
+      }
       console.warn('[updater] check skipped', err && err.message ? err.message : err);
     });
   } catch (err) {
