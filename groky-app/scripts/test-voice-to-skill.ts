@@ -2,6 +2,7 @@
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { isLearned } from '../src/skills/store';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import env from '../src/lib/config';
@@ -66,6 +67,7 @@ check('a typed task without a voice key becomes a skill', () => {
   assert.ok(doc);
   assert.deepEqual(doc!.steps.map((s) => s.action), ['DETECT', 'PICK', 'PLACE']);
   assert.equal(typedSkill('hello there'), null);
+  assert.equal(isLearned(doc!), true);
 });
 
 check('a put-in sentence becomes a pick and place skill', () => {
