@@ -37,11 +37,11 @@ Programming a robot can take longer than the task itself. Even a simple change m
 
 **MOTIQ makes robot interaction a conversation.** Describe what you want, or demonstrate it, and the app turns your intent into a proposed sequence of actions. Through voice interaction, you can clarify the task, review the plan, and approve what happens next—from one interface designed to work across compatible robotic platforms.
 
-Our vision is simple: **describe it, preview it in simulation, confirm it, then execute it on the physical robot.** RoboDK provides a space to inspect the intended behavior before authorizing hardware execution through a properly configured integration. Simulation supports that review; it does not replace physical safety checks.
+Our vision is simple: **describe it or show it once, run it in simulation, and move the physical robot only after you agree.** RoboDK checks the move. Simulation does not ask for that approval, and it does not replace a physical safety check.
 
 We demonstrated app-based control with a physical UR5e. We’re building toward a broader goal: making robotic automation easier to adapt, easier to understand, and accessible without starting from scratch every time the robot or task changes.
 
-MOTIQ is an end-to-end robot control stack driven by natural language and demonstration. You talk to **Motion**, a real-time Grok voice agent running in a React Native app on a tablet. Motion plans the task, asks for your approval, runs it through a typed and safety-gated controller, looks through a camera to confirm the result, and reports back. Show it a task on video and it writes a skill you can review, edit and run again.
+MOTIQ is a desktop app. You talk to **Motion**, or show a task once. That becomes a skill, runs in simulation on this computer without a spoken yes, and is saved so you can run it again. A real arm moves only after you agree. The arm can be any robot RoboDK can simulate. Show it a task on video and it writes the same kind of skill.
 
 During the event, we connected and controlled a **physical Universal Robots UR5e from the app**. The UR5e, a wrist-mounted Intel RealSense camera and a four-object tabletop scene form the reference cell; UR5e is the demonstrated integration, not the intended limit of robot compatibility.
 
@@ -104,9 +104,8 @@ https://github.com/user-attachments/assets/c433b312-f28f-40be-991c-45dd7797bb21
 
 ```text
 "What do you see?"
-"Put the orange screw in the blue bucket."     → Motion proposes a plan and waits for your yes
-"Yes."                                         → the arm finds, picks, places and verifies
-"Move the arm 5 cm up and back down."
+"Put the orange screw in the blue bucket."     → simulation does it and saves the skill
+"Move the arm 5 cm up and back down."          → a real arm asks first; simulation does not
 "Run the handover skill."
 "In the pick skill, use the green ring instead."
 "Stop!"                                        → never locked, halts everything
@@ -114,11 +113,11 @@ https://github.com/user-attachments/assets/c433b312-f28f-40be-991c-45dd7797bb21
 
 ## Architecture
 
-Each layer sits behind a small contract, so the tablet never needs to know which robot, simulator or model is behind it.
+Each layer sits behind a small contract. The desktop app starts the local services and does not ask you which port they use.
 
 ```mermaid
 flowchart TB
-    subgraph tablet["Desktop Electron (or optional Expo Go)"]
+    subgraph desk["Desktop Electron (or optional Expo Go)"]
         app["groky-app UI<br/>Motion, cameras, skills, history"]
     end
 
@@ -185,10 +184,14 @@ sequenceDiagram
     participant Ctrl as Controller
 
     User->>Motion: "Put the orange screw in the blue bucket"
-    Motion->>Motion: propose_plan, arm tools stay locked
-    Motion-->>User: Says the plan, asks for a yes
-    User->>Motion: "Yes"
-    Motion->>Bridge: POST /tools/pick_and_place
+    Motion->>Motion: propose_plan
+    alt simulation
+        Motion->>Bridge: POST /tools/pick_and_place
+    else real arm
+        Motion-->>User: Asks for a yes
+        User->>Motion: "Yes"
+        Motion->>Bridge: POST /tools/pick_and_place
+    end
     Bridge->>Vision: GET /state/arm
     alt object not in view
         Bridge->>Ctrl: move_to_target (look poses)
@@ -256,7 +259,7 @@ Every folder has its own README with a file-level guide.
 
 ## Desktop app (Windows / macOS / Linux)
 
-For a full-control workstation on **your PC** (UI + local backends, RoboDK sim by default, no Expo Go required), see [`desktop/README.md`](desktop/README.md).
+For a full-control workstation on **your PC** (UI + local backends, Mock until you pick RoboDK, no Expo Go required), see [`desktop/README.md`](desktop/README.md).
 
 - Unsigned installers via Electron (`MotiqSetup.exe`, `.dmg`, AppImage).
 - **Objects** wizard: register your own item names (YOLO-World; training stays optional in Colab).
@@ -309,6 +312,8 @@ python -m robot_control.cli demo --backend mock --task examples/pick_place.json
 
 ### 3. Full simulated stack
 
+The desktop app starts this stack itself. You do not edit a `.env` file or open these ports. The commands below are for running the pieces by hand.
+
 Install both environments once, from the repo root:
 
 ```bash
@@ -339,7 +344,7 @@ $env:BRIDGE_KEY = "pick-a-long-secret"
 robot_controller\.venv\Scripts\python bridge\motiq_bridge.py --vision http://127.0.0.1:8000
 ```
 
-Then point the app at the robot PC. Use its **LAN IP**: `127.0.0.1` on a phone means the phone.
+The optional Expo client is the one that points at a robot PC by its LAN IP. The desktop app does not. `127.0.0.1` on a phone means the phone.
 
 ```bash
 # groky-app/.env
@@ -350,7 +355,7 @@ EXPO_PUBLIC_VISION_SERVER=http://192.168.x.x:8000
 EXPO_PUBLIC_TEACH_SERVER=http://192.168.x.x:8001
 ```
 
-Restart with `npx expo start -c`, because `EXPO_PUBLIC_*` values are built into the bundle. To check the connection, open `http://192.168.x.x:8000/health` in the tablet's browser.
+The Expo client needs a restart with `npx expo start -c`, because `EXPO_PUBLIC_*` values are built into that bundle. To check the connection, open `http://192.168.x.x:8000/health` in the phone's browser. The desktop app does not use this file.
 
 ### 4. RoboDK digital twin
 
@@ -448,7 +453,7 @@ Skills come from four places:
 | Camera | **Learn from camera** works out which objects moved where from `/state/arm`. |
 | Video | **Show Motion** or **Upload video** go through `vision/planner`. |
 
-Before a skill runs, the app can dry-run it against a UR5e kinematic model, animate a 2D preview, and check whether the cell can physically do it. Drafts stay drafts until a person approves them. Learned skills are stored in the app and in `computer-vision/data/skills/learned/` on the robot PC.
+Before a skill runs, the app can dry-run it against a UR5e kinematic model, animate a 2D preview, and check whether the cell can physically do it. A learned skill runs in simulation immediately. It moves a real arm only after you approve that run. Learned skills are stored in the app and in `computer-vision/data/skills/learned/` on this computer.
 
 ## Safety
 
@@ -467,7 +472,7 @@ In the app, "real" means a bridge URL is set. Behind that URL, controller tasks 
 
 | Layer | What it does |
 |---|---|
-| Plan approval | Motion must call `propose_plan` and get a spoken or typed yes before any arm motion or `run_skill`, in the simulator as well. Grok cannot approve its own plan. A no, a stop, a new request or 5 minutes ends the approval. |
+| Plan approval | Simulation-only: Motion calls `propose_plan` and the app approves it. No spoken yes. A real arm, or a choice between simulation and the real arm, needs a spoken or typed yes. Grok cannot approve its own real-arm plan. A no, a stop, a new request or 5 minutes ends the approval. |
 | Skill approval | A saved skill needs Skills-tab approval to reach hardware unless **full access** is on. Full access is on at every start. Say "safe mode" to turn it off. Editing a skill drops its approval. |
 | Unmeasured positions | With `NEEDS_VALIDATION`, the default, a real run refuses objects whose position wasn't measured by a calibrated camera. |
 | App checks | Each arm primitive is checked against limits, joint ranges, reach, the base singularity and the table plane before it's sent. |
@@ -530,7 +535,7 @@ RoboDK and URSim integration tests are opt-in with `RUN_ROBODK_TESTS=1` and `RUN
 
 | Symptom | Fix |
 |---|---|
-| App shows "No signal" | Open `http://<pc-ip>:8000/health` on the tablet. Check Wi-Fi isolation and the firewall, use the LAN IP, restart with `npx expo start -c`. |
+| Expo client shows "No signal" | The desktop app does not use this. Open `http://<pc-ip>:8000/health` on the phone. Check Wi-Fi isolation and the firewall, use the LAN IP, restart with `npx expo start -c`. |
 | Show Motion fails | `EXPO_PUBLIC_TEACH_SERVER` must be a LAN IP. Check the teach server log. |
 | Expo Go can't load the app | Join the same Wi-Fi as Metro, or use `npx expo start --tunnel`. |
 | Voice works, the arm doesn't move | Motion is waiting for your yes, the skill needs approval, or `EXPO_PUBLIC_ARM_URL` is empty. |

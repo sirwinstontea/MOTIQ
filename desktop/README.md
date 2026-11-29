@@ -9,7 +9,7 @@ Unsigned builds for now (SmartScreen / Gatekeeper may warn).
 1. **Install Motiq** — `.exe` / `.dmg` / AppImage via `electron-builder` (see below).
 2. **Your objects** — Settings → Objects: name items for YOLO-World (no training required). Optional Colab ONNX later.
 3. **Any RoboDK arm** — Robots → **Import RoboDK**: pick a `.robot` / `.rdk`; Motiq fits the demo cell and marks the arm READY for `robodk_sim`.
-4. **Voice / video → sim** — Talk or Show Motion; tasks execute as named moves in RoboDK.
+4. **Voice / video → sim** — Talk or Show Motion. The task runs in Mock or RoboDK and is saved as a skill.
 
 CV **training** is **not** installed (use Colab notebooks under `computer-vision/training/` if you want a fine-tuned detector).
 
