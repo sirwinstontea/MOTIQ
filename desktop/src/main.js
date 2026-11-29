@@ -10,7 +10,7 @@ const { spawn } = require('child_process');
 const Store = require('electron-store');
 const { allocateServicePorts } = require('./ports');
 const { saveApiKey, loadApiKey } = require('./secrets');
-const { findPython, needsRuntimeDownload } = require('./runtime');
+const { findPython, needsRuntimeDownload, ensureRuntime, bootstrapRuntimePackages } = require('./runtime');
 
 const store = new Store({ name: 'motiq-config' });
 let mainWindow = null;
@@ -64,12 +64,34 @@ async function startStack() {
     : path.join(__dirname, '..', 'scripts', 'start_stack.py');
 
   if (needsRuntimeDownload(app.isPackaged)) {
-    setStatus('Python runtime missing — open Settings to finish setup');
-    dialog.showErrorBox(
-      'MOTIQ',
-      'A relocatable Python runtime is not installed yet. Motiq will download it on first run in a future update. For now, run from a development checkout with venvs.',
-    );
-    return;
+    try {
+      setStatus('Downloading relocatable Python…');
+      await ensureRuntime({
+        onStatus: setStatus,
+        onProgress: (f) => setStatus(`Downloading Python… ${Math.round(f * 100)}%`),
+      });
+      const py = findPython(root, { packaged: true }).python;
+      if (py) {
+        await bootstrapRuntimePackages(py, root, setStatus);
+      }
+    } catch (err) {
+      setStatus('Python runtime download failed');
+      dialog.showErrorBox(
+        'MOTIQ',
+        `Could not download the relocatable Python runtime.\n\n${err && err.message ? err.message : err}\n\nCheck your network and reopen Motiq, or run from a development checkout with venvs.`,
+      );
+      return;
+    }
+  } else if (app.isPackaged) {
+    const py = findPython(root, { packaged: true }).python;
+    if (py) {
+      try {
+        await bootstrapRuntimePackages(py, root, setStatus);
+      } catch (err) {
+        console.error('[runtime] package bootstrap', err);
+        setStatus('Python package setup failed — see diagnostics');
+      }
+    }
   }
 
   const found = findPython(root, { packaged: app.isPackaged });

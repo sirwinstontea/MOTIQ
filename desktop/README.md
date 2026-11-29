@@ -19,7 +19,7 @@ CV **training** is **not** installed (use Colab notebooks under `computer-vision
 |---|---|---|
 | **RoboDK** | For default sim | Install from [robodk.com](https://robodk.com/); leave GUI running (API `:20500`). Linux: `robot_controller/docs/ROBODK_LINUX_SETUP.md` |
 | **xAI / OpenRouter API key** | For voice / teach LLM | First-run wizard |
-| **Python 3.10–3.12 + venvs** | Dev / unpackaged | `robot_controller/.venv`, `computer-vision/.venv` (packaged builds ship a portable runtime when bundled) |
+| **Python 3.10–3.12 + venvs** | Dev / unpackaged | `robot_controller/.venv`, `computer-vision/.venv`. Packaged builds download [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on first run and install slim deps from `desktop/requirements-runtime.txt` |
 | **RoboDK `.robot` / library station** | To import “any” arm | Must already be on disk / in RoboDK |
 | **Webcam / RealSense** | Optional | First-run camera mode; synthetic works without a camera |
 | **Labeled dataset + Colab** | Optional | Only to replace open-vocab with a custom ONNX |
@@ -59,7 +59,7 @@ npm run dist:mac     # .dmg
 npm run dist:linux   # AppImage
 ```
 
-Installer does not leave training notebooks or Metro on the machine. Packaged trees **exclude** `.env` / `.env.*` and **exclude** `.venv` (venvs are not relocatable). A relocatable Python runtime is the P3 follow-up. The desktop stack binds vision, teach, chooser, controller and bridge to **127.0.0.1** only; quitting Motiq waits for those processes to exit.
+Installer does not leave training notebooks or Metro on the machine. Packaged trees **exclude** `.env` / `.env.*` and **exclude** `.venv` (venvs are not relocatable). On first packaged launch Motiq downloads a pinned **python-build-standalone** CPython into `userData/runtime` and bootstraps slim packages (no torch). The desktop stack binds vision, teach, chooser, controller and bridge to **127.0.0.1** only; quitting Motiq waits for those processes to exit.
 
 ## Import any RoboDK arm (CLI)
 

@@ -175,22 +175,25 @@ def analyze(video: Path, grok, goal: Optional[str] = None, log: Log = lambda k, 
         files = read_frames(video, tmp)
         if len(files) < 2:
             raise RuntimeError("the video is too short or could not be read")
-        tracker = WorldDetector()
         tracks: dict[str, Track] = {}
         hands = 0
-        for i, f in enumerate(files):
-            img = cv2.imread(str(f))
-            t = i / FPS
-            hand = False
-            for o in tracker.process_frame(img):
-                if o.label.lower() in HANDS:
-                    hand = True
-                    continue
-                noun, col = english(o.label, o.color)
-                key = f"{noun}|{col or ''}"
-                x, y, w, h = o.bbox
-                tracks.setdefault(key, Track(noun, col)).seen.append((t, x + w / 2, y + h / 2, o.bbox))
-            hands += hand
+        try:
+            tracker = WorldDetector()
+            for i, f in enumerate(files):
+                img = cv2.imread(str(f))
+                t = i / FPS
+                hand = False
+                for o in tracker.process_frame(img):
+                    if o.label.lower() in HANDS:
+                        hand = True
+                        continue
+                    noun, col = english(o.label, o.color)
+                    key = f"{noun}|{col or ''}"
+                    x, y, w, h = o.bbox
+                    tracks.setdefault(key, Track(noun, col)).seen.append((t, x + w / 2, y + h / 2, o.bbox))
+                hands += hand
+        except Exception as e:  # noqa: BLE001 — no weights / no ultralytics: still allow goal fallback
+            log("cv", f"detector unavailable ({e}); continuing with speech/goal only")
         duration = len(files) / FPS
         stt.join(STT_WAIT_S + 5)
         transcript = speech.get("text", "")

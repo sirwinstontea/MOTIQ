@@ -1,5 +1,5 @@
 /**
- * Locate a relocatable Python for Motiq services.
+ * Locate / download a relocatable Python for Motiq services.
  * Preference order:
  *  1. Bundled / downloaded python-build-standalone under userData/runtime
  *  2. Dev venvs (unpackaged only)
@@ -9,18 +9,30 @@
  */
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
+const http = require('http');
+const { spawn } = require('child_process');
 const { app } = require('electron');
+
+/** Pinned astral-sh/python-build-standalone release (install_only_stripped). */
+const PBS_TAG = '20261124';
+const PBS_PY = '3.12.16';
+const PBS_PREFIX = `https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}`;
 
 function runtimeRoot() {
   return path.join(app.getPath('userData'), 'runtime');
 }
 
+function pythonDir() {
+  return path.join(runtimeRoot(), 'python');
+}
+
 function bundledPython() {
-  const root = runtimeRoot();
+  const root = pythonDir();
   const win = process.platform === 'win32';
   const candidates = win
-    ? [path.join(root, 'python', 'python.exe'), path.join(root, 'python', 'Scripts', 'python.exe')]
-    : [path.join(root, 'python', 'bin', 'python3'), path.join(root, 'python', 'bin', 'python')];
+    ? [path.join(root, 'python.exe'), path.join(root, 'Scripts', 'python.exe')]
+    : [path.join(root, 'bin', 'python3'), path.join(root, 'bin', 'python')];
   return candidates.find((c) => fs.existsSync(c)) || null;
 }
 
@@ -53,4 +65,158 @@ function needsRuntimeDownload(packaged) {
   return !bundledPython();
 }
 
-module.exports = { runtimeRoot, bundledPython, findPython, needsRuntimeDownload };
+/** Map Electron process.platform/arch → PBS target triple. */
+function pbsTriple() {
+  const { platform, arch } = process;
+  if (platform === 'linux' && arch === 'x64') return 'x86_64-unknown-linux-gnu';
+  if (platform === 'linux' && arch === 'arm64') return 'aarch64-unknown-linux-gnu';
+  if (platform === 'darwin' && arch === 'arm64') return 'aarch64-apple-darwin';
+  if (platform === 'darwin' && arch === 'x64') return 'x86_64-apple-darwin';
+  if (platform === 'win32' && arch === 'x64') return 'x86_64-pc-windows-msvc';
+  return null;
+}
+
+function archiveName(triple) {
+  return `cpython-${PBS_PY}+${PBS_TAG}-${triple}-install_only_stripped.tar.gz`;
+}
+
+function downloadFile(url, dest, onProgress) {
+  return new Promise((resolve, reject) => {
+    const follow = (u, redirects = 0) => {
+      if (redirects > 8) return reject(new Error('too many redirects'));
+      const mod = String(u).startsWith('https') ? https : http;
+      const req = mod.get(u, { headers: { 'User-Agent': 'MOTIQ-Desktop' } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          return follow(res.headers.location, redirects + 1);
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`download HTTP ${res.statusCode}`));
+        }
+        const total = Number(res.headers['content-length'] || 0);
+        let got = 0;
+        const out = fs.createWriteStream(dest);
+        res.on('data', (chunk) => {
+          got += chunk.length;
+          if (onProgress && total) onProgress(got / total);
+        });
+        res.pipe(out);
+        out.on('finish', () => out.close(() => resolve(dest)));
+        out.on('error', reject);
+      });
+      req.on('error', reject);
+    };
+    follow(url);
+  });
+}
+
+function run(cmd, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    p.stderr.on('data', (d) => {
+      err += String(d);
+    });
+    p.on('error', reject);
+    p.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${cmd} exited ${code}: ${err.slice(0, 400)}`));
+    });
+  });
+}
+
+/**
+ * Download + extract python-build-standalone into userData/runtime/python.
+ * @param {{ onStatus?: (s: string) => void, onProgress?: (f: number) => void }} [hooks]
+ * @returns {Promise<string>} path to python executable
+ */
+async function ensureRuntime(hooks = {}) {
+  const existing = bundledPython();
+  if (existing) return existing;
+
+  const triple = pbsTriple();
+  if (!triple) {
+    throw new Error(`Unsupported platform for relocatable Python: ${process.platform}/${process.arch}`);
+  }
+
+  const root = runtimeRoot();
+  const destDir = pythonDir();
+  const tmpDir = path.join(root, 'tmp');
+  fs.mkdirSync(tmpDir, { recursive: true });
+
+  const name = archiveName(triple);
+  const url = `${PBS_PREFIX}/${name}`;
+  const archive = path.join(tmpDir, name);
+
+  hooks.onStatus?.(`Downloading Python ${PBS_PY}…`);
+  await downloadFile(url, archive, hooks.onProgress);
+
+  hooks.onStatus?.('Extracting Python runtime…');
+  // Archives unpack to a top-level `python/` directory.
+  if (fs.existsSync(destDir)) {
+    fs.rmSync(destDir, { recursive: true, force: true });
+  }
+  fs.mkdirSync(root, { recursive: true });
+  if (process.platform === 'win32') {
+    // Windows 10+ ships tar.exe that understands gzip.
+    await run('tar', ['-xzf', archive, '-C', root]);
+  } else {
+    await run('tar', ['-xzf', archive, '-C', root]);
+  }
+
+  try {
+    fs.unlinkSync(archive);
+  } catch {
+    /* ignore */
+  }
+
+  const py = bundledPython();
+  if (!py) throw new Error('Python runtime extracted but binary not found');
+  hooks.onStatus?.('Python runtime ready');
+  return py;
+}
+
+/**
+ * Install Motiq service deps into the relocatable runtime (packaged first run).
+ * Uses editable installs from the bundled motiq tree when present.
+ */
+async function bootstrapRuntimePackages(python, motiqRoot, onStatus) {
+  const marker = path.join(runtimeRoot(), '.pkgs-ok');
+  if (fs.existsSync(marker)) return;
+
+  onStatus?.('Installing Motiq Python packages…');
+  const pip = async (args) => run(python, ['-m', 'pip', ...args]);
+  await pip(['install', '--upgrade', 'pip', 'setuptools', 'wheel']);
+
+  const rc = path.join(motiqRoot, 'robot_controller');
+  if (fs.existsSync(path.join(rc, 'pyproject.toml'))) {
+    await pip(['install', '-e', `${rc}[api,objects]`]);
+  }
+  // robot-chooser is imported via cwd on the stack launcher (no setuptools package).
+  // Slim CV/teach deps (no torch). Packaged builds ship this next to start_stack.py;
+  // unpackaged may still have it under desktop/.
+  const reqCandidates = [
+    path.join(motiqRoot, 'requirements-runtime.txt'),
+    path.join(motiqRoot, 'desktop', 'requirements-runtime.txt'),
+  ];
+  const req = reqCandidates.find((p) => fs.existsSync(p));
+  if (req) {
+    await pip(['install', '-r', req]);
+  }
+
+  fs.writeFileSync(marker, new Date().toISOString());
+  onStatus?.('Python packages ready');
+}
+
+module.exports = {
+  runtimeRoot,
+  bundledPython,
+  findPython,
+  needsRuntimeDownload,
+  ensureRuntime,
+  bootstrapRuntimePackages,
+  pbsTriple,
+  PBS_TAG,
+  PBS_PY,
+};

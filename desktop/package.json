@@ -95,6 +95,10 @@
       {
         "from": "scripts/start_stack.py",
         "to": "motiq/start_stack.py"
+      },
+      {
+        "from": "requirements-runtime.txt",
+        "to": "motiq/requirements-runtime.txt"
       }
     ],
     "asar": true,
