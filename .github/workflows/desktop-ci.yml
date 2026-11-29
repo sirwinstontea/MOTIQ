@@ -66,3 +66,7 @@ jobs:
         run: |
           npx electron-builder --linux AppImage --publish never
           xvfb-run -a bash scripts/smoke-appimage.sh
+      - name: Packaged AppImage voice/video E2E
+        working-directory: desktop
+        run: |
+          xvfb-run -a bash scripts/smoke-appimage-e2e.sh
