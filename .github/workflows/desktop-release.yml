@@ -36,7 +36,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: motiq-linux
-          path: desktop/dist/*.AppImage
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/latest-linux.yml
+            desktop/dist/*.blockmap
 
   build-windows:
     runs-on: windows-latest
@@ -57,7 +60,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: motiq-windows
-          path: desktop/dist/MotiqSetup-*.exe
+          path: |
+            desktop/dist/MotiqSetup-*.exe
+            desktop/dist/latest.yml
+            desktop/dist/*.blockmap
 
   build-macos:
     runs-on: macos-latest
@@ -78,7 +84,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: motiq-macos
-          path: desktop/dist/*.dmg
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/latest-mac.yml
+            desktop/dist/*.blockmap
 
   release:
     # Only auto-publish from version tags (or an explicit workflow_dispatch publish=true).
@@ -93,9 +103,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/motiq-linux/*
-            artifacts/motiq-windows/*
-            artifacts/motiq-macos/*
+            artifacts/motiq-linux/**
+            artifacts/motiq-windows/**
+            artifacts/motiq-macos/**
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

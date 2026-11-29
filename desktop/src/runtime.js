@@ -148,17 +148,18 @@ function sha256File(file) {
 }
 
 async function verifyArchiveSha256(archive, name) {
-  const expectedUrl = `${PBS_PREFIX}/${name}.sha256`;
-  let body;
-  try {
-    body = await downloadText(expectedUrl);
-  } catch {
-    // Older releases may omit .sha256; refuse silently only if file missing — prefer fail-closed when present.
-    return;
+  // astral-sh/python-build-standalone publishes a single SHA256SUMS file per release.
+  const body = await downloadText(`${PBS_PREFIX}/SHA256SUMS`);
+  const line = String(body)
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.endsWith(` ${name}`) || l.endsWith(`\t${name}`) || l.endsWith(`  ${name}`));
+  if (!line) {
+    throw new Error(`SHA256SUMS has no entry for ${name}`);
   }
-  const expected = String(body).trim().split(/\s+/)[0].toLowerCase();
+  const expected = line.split(/\s+/)[0].toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(expected)) {
-    throw new Error('invalid python runtime checksum file');
+    throw new Error('invalid python runtime checksum entry');
   }
   const got = await sha256File(archive);
   if (got !== expected) {
@@ -240,7 +241,8 @@ async function ensureRuntime(hooks = {}) {
 
 /**
  * Install Motiq service deps into the relocatable runtime (packaged first run).
- * Uses editable installs from the bundled motiq tree when present.
+ * Non-editable installs only — AppImage / .app resource trees are often read-only,
+ * so `pip install -e` cannot write egg-info there.
  */
 async function bootstrapRuntimePackages(python, motiqRoot, onStatus) {
   const marker = path.join(runtimeRoot(), '.pkgs-ok');
@@ -252,7 +254,8 @@ async function bootstrapRuntimePackages(python, motiqRoot, onStatus) {
 
   const rc = path.join(motiqRoot, 'robot_controller');
   if (fs.existsSync(path.join(rc, 'pyproject.toml'))) {
-    await pip(['install', '-e', `${rc}[api,objects]`]);
+    // Path install (not -e): copies into the writable runtime site-packages.
+    await pip(['install', `${rc}[api,objects]`]);
   }
   // robot-chooser is imported via cwd on the stack launcher (no setuptools package).
   // Slim CV/teach deps (no torch). Packaged builds ship this next to start_stack.py;

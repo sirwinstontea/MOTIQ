@@ -15,7 +15,7 @@ export default defineConfig({
     // Force a single React copy (groky-app/node_modules/react must not win over desktop/).
     dedupe: ['react', 'react-dom', 'react-native-web'],
     alias: [
-      { find: 'react-native', replacement: 'react-native-web' },
+      { find: 'react-native', replacement: path.join(root, 'node_modules/react-native-web') },
       { find: /^react$/, replacement: path.join(root, 'node_modules/react') },
       { find: /^react-dom$/, replacement: path.join(root, 'node_modules/react-dom') },
       { find: '@react-native-async-storage/async-storage', replacement: path.join(shims, 'async-storage.ts') },
