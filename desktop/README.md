@@ -24,7 +24,7 @@ CV **training** is **not** installed (use Colab notebooks under `computer-vision
 | **Webcam / RealSense** | Optional | First-run camera mode; synthetic works without a camera |
 | **Labeled dataset + Colab** | Optional | Only to replace open-vocab with a custom ONNX |
 
-Physical arms need a separate manufacturer driver/adapter (out of scope for this desktop path).
+A real arm moves only after you approve it. RoboDK checks the move and drives the arm. Mock and RoboDK simulation do not ask for that approval.
 
 ## Develop
 

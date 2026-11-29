@@ -245,7 +245,7 @@ Every folder has its own README with a file-level guide.
 | Piece | Needs |
 |---|---|
 | Client | Motiq Desktop ([`desktop/`](desktop/README.md)). Optional Expo Go remains for mobile experiments only. |
-| Dev laptop | Node.js 20+ and npm, to run Metro |
+| Dev laptop | Node.js 22+ and npm, to run the desktop app from a clone |
 | Robot PC | Python 3.10–3.12 recommended, ffmpeg (optional, `imageio-ffmpeg` is the fallback) |
 | API key | An xAI key for voice. Vision and planning also accept an OpenRouter key. |
 | Camera (optional) | Intel RealSense D415/D435 or any webcam. `--mode synthetic` runs without one. |
@@ -261,7 +261,7 @@ For a full-control workstation on **your PC** (UI + local backends, RoboDK sim b
 - Unsigned installers via Electron (`MotiqSetup.exe`, `.dmg`, AppImage).
 - **Objects** wizard: register your own item names (YOLO-World; training stays optional in Colab).
 - **Import RoboDK**: bring any library `.robot` / `.rdk` into `robodk_sim` with one gesture.
-- Voice / video skills execute as named moves in RoboDK. Physical multi-brand control is out of scope for the desktop path.
+- Voice or video becomes a skill and runs in Mock or RoboDK without an extra approval. A real arm moves only after you approve it, and RoboDK checks the move.
 
 ```bash
 cd desktop && npm install && npm start
@@ -270,14 +270,12 @@ cd desktop && npm install && npm start
 
 ## Download
 
-**[Get Motiq](https://github.com/sirwinstontea/MOTIQ/releases)** — `MotiqSetup.exe` (Windows, per-user, no admin), `.dmg` (macOS), or AppImage (Linux). Double-click, finish the ≤3-screen first-run wizard, talk or show a motion. No Expo / Metro / terminals for end users.
+No GitHub Release is published yet. Desktop CI builds `MotiqSetup.exe` (Windows, per-user, no admin), an arm64 `.dmg` plus zip (macOS), and an AppImage (Linux). A `v*` tag is what publishes those files to [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Until that tag exists, run Motiq from a clone. The first-run wizard is three screens: API key (optional), camera, and arm. The arm starts as **Mock**, which needs no RoboDK. Closing Motiq stops the local stack.
 
 | Way | Who it is for | Needs |
 |---|---|---|
-| **Desktop installer** | End users | [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Unsigned builds may warn on first launch. |
-| **Desktop from a clone** | Developers | Node 22+; local Python venvs for unpackaged runs — see [`desktop/README.md`](desktop/README.md) |
-
-First-run asks for an API key, camera mode, and arm backend (default: RoboDK simulation). Everything else lives in Settings. Closing Motiq stops the local stack.
+| **Desktop installer** | End users, after a version tag | [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Unsigned builds may warn on first launch. |
+| **Desktop from a clone** | Use it now | Node 22+. The packaged app downloads its own Python; a clone can use the local venvs. See [`desktop/README.md`](desktop/README.md). |
 
 ```bash
 git clone https://github.com/sirwinstontea/MOTIQ.git
