@@ -1,0 +1,52 @@
+# PR smoke for Motiq Desktop (no installers — those run on v* tags).
+name: Desktop CI
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'groky-app/**'
+      - 'computer-vision-to-app/**'
+      - '.github/workflows/desktop-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'groky-app/**'
+      - 'computer-vision-to-app/**'
+      - '.github/workflows/desktop-ci.yml'
+
+jobs:
+  web-and-voice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            groky-app/package-lock.json
+      - name: Build Vite UI
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:web
+      - name: Voice hearing tests
+        working-directory: groky-app
+        run: |
+          npm ci
+          npm run test:voice
+      - name: Runtime helper smoke
+        working-directory: desktop
+        run: |
+          node -e "
+            require('module')._cache[require.resolve('electron')] = {
+              exports: { app: { getPath: () => '/tmp/motiq-ci-runtime' } },
+            };
+            const r = require('./src/runtime.js');
+            if (!r.pbsTriple()) throw new Error('missing triple');
+            if (r.PBS_TAG !== '20261124') throw new Error('unexpected tag');
+            console.log('runtime ok', r.pbsTriple(), r.PBS_PY);
+          "

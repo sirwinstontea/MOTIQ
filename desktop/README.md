@@ -33,12 +33,14 @@ Physical arms need a separate manufacturer driver/adapter (out of scope for this
 cd robot_controller && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]" && cd ..
 python3 computer-vision-to-app/run.py setup   # or computer-vision/setup.sh
 
-# 2. Desktop shell (Vite React UI — no Expo)
+# 2. Desktop shell (Vite React UI — end users never run Expo/Metro)
 cd desktop && npm install
 npm run build:web            # Vite → renderer/
 npm start                    # starts stack + Electron
 # UI hot reload: npm run dev:ui  then MOTIQ_UI_URL=http://127.0.0.1:5173 npm start
 ```
+
+`groky-app/` still lists Expo packages for optional mobile/dev; the desktop Vite build aliases them to `desktop/ui/shims/*` so the installed app does not need Expo.
 
 Cross-platform stack without Electron:
 
