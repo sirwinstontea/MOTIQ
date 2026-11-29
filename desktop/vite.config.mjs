@@ -1,8 +1,9 @@
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const root = path.resolve(__dirname);
+const root = path.dirname(fileURLToPath(import.meta.url));
 const shims = path.resolve(root, 'ui/shims');
 
 export default defineConfig({
@@ -56,9 +57,5 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: ['react-native-web', 'react-native-safe-area-context'],
-    esbuildOptions: {
-      resolveExtensions: ['.web.tsx', '.web.ts', '.tsx', '.ts', '.web.jsx', '.web.js', '.jsx', '.js'],
-      loader: { '.js': 'jsx' },
-    },
   },
 });

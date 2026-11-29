@@ -3,10 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "description": "MOTIQ desktop workstation — UI + local robot stack (RoboDK sim)",
+  "author": "MOTIQ",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dev:ui": "vite --config vite.config.ts",
+    "dev:ui": "vite --config vite.config.mjs",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win nsis",

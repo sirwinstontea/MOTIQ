@@ -12,7 +12,7 @@ const desktop = path.resolve(__dirname, '..');
 const out = path.join(desktop, 'renderer');
 
 console.log('[build-web] Vite build →', out);
-const r = spawnSync('npx', ['vite', 'build', '--config', 'vite.config.ts'], {
+const r = spawnSync('npx', ['vite', 'build', '--config', 'vite.config.mjs'], {
   cwd: desktop,
   stdio: 'inherit',
   shell: process.platform === 'win32',

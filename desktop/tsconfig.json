@@ -13,6 +13,6 @@
     "target": "ESNext",
     "types": ["vite/client"]
   },
-  "include": ["ui/**/*", "vite.config.ts"],
+  "include": ["ui/**/*", "vite.config.mjs"],
   "exclude": ["node_modules", "renderer", "dist"]
 }
