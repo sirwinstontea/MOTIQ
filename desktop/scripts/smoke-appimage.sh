@@ -33,7 +33,11 @@ trap cleanup EXIT
 sleep 20
 
 echo "== packaged startup checks =="
-grep -En 'backend=mock|ready  bridge=' "$LOG" || true
+if ! grep -En 'backend=mock|ready  bridge=' "$LOG"; then
+  echo "AppImage never reported mock backend or a ready bridge" >&2
+  tail -80 "$LOG" >&2 || true
+  exit 1
+fi
 if grep -Eq "No module named 'openai'" "$LOG"; then
   echo "unexpected openai import failure" >&2
   exit 1
