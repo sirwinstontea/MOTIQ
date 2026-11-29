@@ -31,7 +31,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for _ in $(seq 1 40); do
+for _ in $(seq 1 60); do
   grep -Eq 'ready  bridge=http://127\.0\.0\.1:[0-9]+' "$LOG" && break
   sleep 1
 done
@@ -70,6 +70,22 @@ fi
 echo "== packaged E2E endpoints =="
 echo "bridge=http://127.0.0.1:${BRIDGE_PORT}"
 echo "teach=http://127.0.0.1:${TEACH_PORT}"
+
+# "ready" can land a moment before HTTP accepts. Retry instead of failing the first probe.
+health_ok=0
+for _ in $(seq 1 30); do
+  if curl -sf -H "X-Bridge-Key: $BRIDGE_KEY" "http://127.0.0.1:${BRIDGE_PORT}/health" >/dev/null \
+    && curl -sf "http://127.0.0.1:${TEACH_PORT}/health" >/dev/null; then
+    health_ok=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$health_ok" -ne 1 ]]; then
+  echo "bridge or teach health never succeeded" >&2
+  tail -40 "$LOG" >&2 || true
+  exit 1
+fi
 
 BRIDGE_URL="http://127.0.0.1:${BRIDGE_PORT}" \
 TEACH_URL="http://127.0.0.1:${TEACH_PORT}" \

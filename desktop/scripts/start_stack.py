@@ -59,6 +59,25 @@ CRITICAL = {"controller", "bridge"}
 child_names: dict[int, str] = {}
 
 
+def wait_port(name: str, port: int, proc: subprocess.Popen, timeout: float = 45.0) -> bool:
+    """True once 127.0.0.1:port accepts a connection. Printing "ready" before this
+    races the first voice or video request."""
+    import socket
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            print(f"[stack] {name} exited code={proc.returncode} before it listened", flush=True)
+            return False
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.4):
+                return True
+        except OSError:
+            time.sleep(0.25)
+    print(f"[stack] {name} did not listen on {port} within {timeout:.0f}s", flush=True)
+    return False
+
+
 def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> subprocess.Popen:
     e = os.environ.copy()
     if env:
@@ -176,10 +195,9 @@ def main() -> int:
         ctrl_argv += ["--detector", "mock"]
     else:
         ctrl_argv += ["--detector", "vision_file", "--vision-file", str(vision_file)]
-    spawn("controller", ctrl_argv, RC)
-
-    # wait briefly for controller
-    time.sleep(1.5)
+    controller = spawn("controller", ctrl_argv, RC)
+    if not wait_port("controller", CTRL_PORT, controller):
+        cleanup()
 
     bridge_argv = [
         py_rc,
@@ -204,7 +222,12 @@ def main() -> int:
         bridge_argv += ["--sim", "--sim-arm", "Mock"]
     elif BACKEND == "robodk_sim" or os.environ.get("SIM") == "1":
         bridge_argv.append("--sim")
-    spawn("bridge", bridge_argv, BRIDGE, env=bridge_env)
+    bridge = spawn("bridge", bridge_argv, BRIDGE, env=bridge_env)
+    if not wait_port("bridge", BRIDGE_PORT, bridge):
+        cleanup()
+    teach_proc = next((p for p in children if child_names.get(id(p)) == "teach"), None)
+    if teach_proc is not None and not wait_port("teach", TEACH_PORT, teach_proc):
+        print("[stack] teach is not up; video demonstrations will fail until it restarts", flush=True)
 
     print(
         f"[stack] ready  bridge=http://127.0.0.1:{BRIDGE_PORT}  "

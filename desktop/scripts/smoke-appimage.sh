@@ -30,10 +30,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-sleep 20
+# First launch downloads the Python runtime, then starts the stack. Poll instead of
+# a fixed sleep so a slow runner is not killed in the last second before "ready".
+ready=0
+for _ in $(seq 1 60); do
+  if grep -Eq 'backend=mock|ready  bridge=' "$LOG"; then
+    ready=1
+    break
+  fi
+  if ! kill -0 "$PID" 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
 
 echo "== packaged startup checks =="
-if ! grep -En 'backend=mock|ready  bridge=' "$LOG"; then
+if [[ "$ready" -ne 1 ]] || ! grep -En 'backend=mock|ready  bridge=' "$LOG"; then
   echo "AppImage never reported mock backend or a ready bridge" >&2
   tail -80 "$LOG" >&2 || true
   exit 1
