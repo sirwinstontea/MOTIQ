@@ -52,6 +52,13 @@ function setStatus(text) {
   }
 }
 
+function configuredBackend() {
+  // Fresh installs should not boot into a broken RoboDK-required state before the wizard runs.
+  // Default to Mock until first-run saves an explicit choice.
+  if (!store.get('firstRunComplete')) return 'mock';
+  return store.get('backend', 'robodk_sim') === 'mock' ? 'mock' : 'robodk_sim';
+}
+
 function parseStackStatus(line) {
   const m = String(line).match(/\[stack\] status:\s*(.+)$/);
   if (m) setStatus(m[1].trim());
@@ -113,7 +120,7 @@ async function startStack() {
 
   const p = await ensurePorts();
   sessionToken = crypto.randomBytes(24).toString('hex');
-  const backend = store.get('backend', 'robodk_sim');
+  const backend = configuredBackend();
   const visionMode = store.get('visionMode', 'synthetic');
   const xai = loadApiKey(store);
 
@@ -305,7 +312,7 @@ async function createWindow() {
 ipcMain.handle('motiq:get-config', () => ({
   ...injectDesktopConfig(),
   firstRunComplete: !!store.get('firstRunComplete'),
-  backend: store.get('backend', 'robodk_sim'),
+  backend: configuredBackend(),
   visionMode: store.get('visionMode', 'synthetic'),
   status: statusText,
   robodkHint: 'Install RoboDK separately and leave it running (API port 20500) for robodk_sim.',
