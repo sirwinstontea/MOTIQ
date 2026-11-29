@@ -18,6 +18,7 @@ const {
   hasTrainingPack,
   ensureTrainingPack,
 } = require('./runtime');
+const { keepStatusOnUpdaterMiss, shouldRestartStack } = require('./stackPolicy');
 
 const store = new Store({ name: 'motiq-config' });
 let mainWindow = null;
@@ -28,6 +29,7 @@ let stackStopping = null;
 let ports = null;
 let sessionToken = crypto.randomBytes(24).toString('hex');
 let statusText = 'Starting…';
+let stackRestarts = 0;
 
 function motiqRoot() {
   if (app.isPackaged) {
@@ -61,7 +63,10 @@ function configuredBackend() {
 
 function parseStackStatus(line) {
   const m = String(line).match(/\[stack\] status:\s*(.+)$/);
-  if (m) setStatus(m[1].trim());
+  if (!m) return;
+  const text = m[1].trim();
+  if (text === 'Ready') stackRestarts = 0;
+  setStatus(text);
 }
 
 async function ensurePorts() {
@@ -169,7 +174,16 @@ async function startStack() {
   proc.on('exit', (code) => {
     console.log('[stack] exited', code);
     if (stackProc === proc) stackProc = null;
-    if (!stackStopping) setStatus(code ? 'Services stopped' : 'Services stopped');
+    if (stackStopping || quitting) return;
+    if (shouldRestartStack({ quitting, stopping: false, restarts: stackRestarts })) {
+      stackRestarts += 1;
+      setStatus('Services stopped. Starting them again…');
+      setTimeout(() => {
+        if (!quitting && !stackProc && !stackStopping) startStack();
+      }, 500);
+      return;
+    }
+    setStatus('Services stopped');
   });
 }
 
@@ -441,8 +455,9 @@ function setupAutoUpdater() {
       console.warn('[updater]', err && err.message ? err.message : err);
     });
     autoUpdater.checkForUpdates().catch((err) => {
+      // No release yet. Do not replace "Downloading Python…" or "Starting controller..." with Ready.
       if (isNoPublishedReleaseError(err)) {
-        setStatus('Ready');
+        setStatus(keepStatusOnUpdaterMiss(statusText));
         return;
       }
       console.warn('[updater] check skipped', err && err.message ? err.message : err);

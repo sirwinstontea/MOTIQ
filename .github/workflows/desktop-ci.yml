@@ -45,6 +45,7 @@ jobs:
       - name: Runtime helper smoke
         working-directory: desktop
         run: |
+          node scripts/test-stack-policy.js
           node -e "
             (async () => {
             require('module')._cache[require.resolve('electron')] = {
