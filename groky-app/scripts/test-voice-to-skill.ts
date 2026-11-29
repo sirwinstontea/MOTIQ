@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
-import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
+import { cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
+import env from '../src/lib/config';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
@@ -265,6 +266,30 @@ check('voice on desktop is not offered the UR catalog', () => {
 check('desktop skills hide the cell tools', () => {
   assert.equal(showCellCards(true), false);
   assert.equal(showCellCards(false), true);
+});
+
+check('desktop ignores a voice key baked into the page', () => {
+  const prev = process.env.EXPO_PUBLIC_XAI_API_KEY;
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  process.env.EXPO_PUBLIC_XAI_API_KEY = 'xai-baked-into-the-bundle';
+  (globalThis as { window?: unknown }).window = {
+    __MOTIQ_DESKTOP__: {
+      MOTIQ_DESKTOP: '1',
+      EXPO_PUBLIC_XAI_API_KEY: 'xai-should-not-be-read',
+      EXPO_PUBLIC_XAI_PROXY: 'http://127.0.0.1:9',
+      MOTIQ_HAS_XAI_KEY: '1',
+    },
+  };
+  try {
+    assert.equal(env.xaiKey, '');
+    assert.equal(env.xaiProxy, 'http://127.0.0.1:9');
+    assert.equal(desktopHasVoiceKey(), true);
+    assert.equal(JSON.stringify((globalThis as { window?: { __MOTIQ_DESKTOP__?: unknown } }).window?.__MOTIQ_DESKTOP__).includes('xai-baked-into-the-bundle'), false);
+  } finally {
+    if (prev === undefined) delete process.env.EXPO_PUBLIC_XAI_API_KEY;
+    else process.env.EXPO_PUBLIC_XAI_API_KEY = prev;
+    (globalThis as { window?: unknown }).window = prevWindow;
+  }
 });
 
 check('desktop settings never tell the user to start a server', () => {

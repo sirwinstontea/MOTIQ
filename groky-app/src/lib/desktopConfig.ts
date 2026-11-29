@@ -8,9 +8,12 @@ type DesktopCfg = Partial<{
   EXPO_PUBLIC_TEACH_SERVER: string;
   EXPO_PUBLIC_CHOOSER_URL: string;
   EXPO_PUBLIC_XAI_API_KEY: string;
+  EXPO_PUBLIC_XAI_PROXY: string;
   EXPO_PUBLIC_VISION_SOURCES: string;
   MOTIQ_DESKTOP: string;
   MOTIQ_BACKEND: string;
+  MOTIQ_HAS_XAI_KEY: string;
+  MOTIQ_SESSION_TOKEN: string;
 }>;
 
 declare global {
@@ -61,6 +64,11 @@ export function desktopBackend(): string {
 
 export function voiceKeyStatus(hasKey: boolean): string {
   return hasKey ? 'Voice key saved' : 'No voice key';
+}
+
+/** Desktop reports that a key is saved. The key itself is not on the page. */
+export function desktopHasVoiceKey(): boolean {
+  return desktopEnv('MOTIQ_HAS_XAI_KEY') === '1';
 }
 
 /** Settings copy when the arm list has not answered. Never a shell command or a port. */

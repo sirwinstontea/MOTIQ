@@ -25,7 +25,7 @@ import {
   type ChooserRobot,
   type ChooserState,
 } from '../lib/chooser';
-import { chooserMissingHint, hardwareHint, isMotiqDesktop, voiceKeyStatus } from '../lib/desktopConfig';
+import { chooserMissingHint, desktopHasVoiceKey, hardwareHint, isMotiqDesktop, voiceKeyStatus } from '../lib/desktopConfig';
 import { setFullAccess, useFullAccess } from '../lib/fullAccess';
 import { devices } from '../devices';
 import { Colors, Mode, radius, shadowFloat, type, useStyles, useTheme } from '../theme';
@@ -52,7 +52,7 @@ export default function Settings({ open, onClose }: Props) {
   const mobile = useWindowDimensions().width < 641;
   const desktop = isMotiqDesktop();
   const auth = desktop
-    ? voiceKeyStatus(!!env.xaiKey)
+    ? voiceKeyStatus(desktopHasVoiceKey())
     : env.tokenUrl
       ? 'token server'
       : env.xaiProxy
@@ -215,7 +215,7 @@ export default function Settings({ open, onClose }: Props) {
             {desktop && (
               <>
                 <Text style={s.overline}>Voice</Text>
-                <Text style={s.sectionHint}>{voiceKeyStatus(!!env.xaiKey)}. Tasks beyond pick and place use it.</Text>
+                <Text style={s.sectionHint}>{voiceKeyStatus(desktopHasVoiceKey())}. Tasks beyond pick and place use it.</Text>
                 <TextInput
                   value={apiKeyDraft}
                   onChangeText={setApiKeyDraft}
@@ -233,7 +233,7 @@ export default function Settings({ open, onClose }: Props) {
                     onPress={() => saveVoiceKey(apiKeyDraft)}
                     disabled={busy || !apiKeyDraft.trim()}
                   />
-                  {!!env.xaiKey && (
+                  {desktopHasVoiceKey() && (
                     <Button label="Remove key" size="sm" variant="ghost" onPress={() => saveVoiceKey('')} disabled={busy} />
                   )}
                 </View>

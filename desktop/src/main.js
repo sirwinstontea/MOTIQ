@@ -10,6 +10,7 @@ const { spawn } = require('child_process');
 const Store = require('electron-store');
 const { allocateServicePorts } = require('./ports');
 const { saveApiKey, loadApiKey } = require('./secrets');
+const { startXaiProxy, voiceFieldsForRenderer } = require('./xaiProxy');
 const {
   findPython,
   needsRuntimeDownload,
@@ -28,6 +29,7 @@ let stackStopping = null;
 /** @type {{ bridge: number, controller: number, vision: number, teach: number, chooser: number } | null} */
 let ports = null;
 let sessionToken = crypto.randomBytes(24).toString('hex');
+let voiceProxy = null;
 let statusText = 'Starting…';
 let stackRestarts = 0;
 let stackHeld = false;
@@ -149,9 +151,8 @@ async function startStack() {
     PYTHONUNBUFFERED: '1',
   };
   if (xai) {
+    // Teach and the planner read this in the child process. The window does not.
     env.XAI_API_KEY = xai;
-    // Legacy env name kept for teach/planner until services read MOTIQ_SESSION_TOKEN only.
-    env.EXPO_PUBLIC_XAI_API_KEY = xai;
   }
 
   stackHeld = false;
@@ -270,7 +271,7 @@ function injectDesktopConfig() {
     EXPO_PUBLIC_VISION_SERVER: `http://127.0.0.1:${p.vision}`,
     EXPO_PUBLIC_TEACH_SERVER: `http://127.0.0.1:${p.teach}`,
     EXPO_PUBLIC_CHOOSER_URL: `http://127.0.0.1:${p.chooser}`,
-    EXPO_PUBLIC_XAI_API_KEY: xai,
+    ...voiceFieldsForRenderer({ hasKey: Boolean(xai), proxyUrl: voiceProxy ? voiceProxy.url : '' }),
     EXPO_PUBLIC_VISION_SOURCES: 'arm,webcam',
     MOTIQ_DESKTOP: '1',
     MOTIQ_BACKEND: configuredBackend(),
@@ -482,6 +483,16 @@ function setupAutoUpdater() {
 
 app.whenReady().then(async () => {
   await ensurePorts();
+  try {
+    voiceProxy = await startXaiProxy({
+      getKey: () => loadApiKey(store),
+      getBridgeKey: () => ensureBridgeKey(),
+      getSession: () => sessionToken,
+    });
+  } catch (err) {
+    console.error('[voice] proxy failed', err && err.message ? err.message : err);
+    voiceProxy = null;
+  }
   await startStack();
   await createWindow();
   setupAutoUpdater();
@@ -499,7 +510,9 @@ app.on('before-quit', (e) => {
   if (quitting) return;
   e.preventDefault();
   quitting = true;
-  stopStack().finally(() => {
-    app.exit(0);
-  });
+  stopStack()
+    .finally(() => (voiceProxy ? voiceProxy.close() : null))
+    .finally(() => {
+      app.exit(0);
+    });
 });
