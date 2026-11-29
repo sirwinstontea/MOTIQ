@@ -21,6 +21,7 @@ import {
   type Icon,
 } from './index';
 import template from './templates/pick_place_ur5e.json';
+import { activeArmModel } from '../lib/activeArm';
 import { goalToVoiceCommand, skillFromVoice } from './fromVoice';
 import type { Device, EnvObject, PrimitiveCall, SkillDoc, SkillStep } from './schema';
 
@@ -367,6 +368,7 @@ function build(d: Draft, prompt: string, id: string, keep?: SkillDoc): SkillDoc 
     goal: d.goal,
     success: d.success_conditions,
     objects,
+    robotModel: activeArmModel() ?? undefined,
   });
   doc.skill.source = { type: 'grok_prompt', prompt };
   doc.intent.natural_language_instruction = prompt;
@@ -401,7 +403,7 @@ export type Generated = { doc: SkillDoc; problems: string[]; repaired: boolean }
 function localFromPrompt(prompt: string, id: string): SkillDoc | null {
   const cmd = goalToVoiceCommand(prompt);
   if (!cmd) return null;
-  const doc = skillFromVoice(cmd, id);
+  const doc = skillFromVoice(cmd, id, activeArmModel());
   if (!doc) return null;
   doc.skill.source = { type: 'goal_text', prompt: cmd.text };
   doc.interpretation = {

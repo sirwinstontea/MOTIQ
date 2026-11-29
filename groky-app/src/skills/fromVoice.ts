@@ -132,7 +132,7 @@ function armSteps(ctx: Ctx, name: string, a: Record<string, any>): Omit<SkillSte
 }
 
 // null when nothing reusable ran, or the result would not validate
-export function skillFromVoice(cmd: VoiceCommand, skillId: string): SkillDoc | null {
+export function skillFromVoice(cmd: VoiceCommand, skillId: string, robotModel?: string | null): SkillDoc | null {
   const robot = cmd.calls.filter((c) => isRobotTool(c.name));
   if (!robot.length) return null;
   const device: Device = 'arm';
@@ -156,6 +156,7 @@ export function skillFromVoice(cmd: VoiceCommand, skillId: string): SkillDoc | n
     steps,
     goal: text,
     objects: device === 'arm' ? ctx.objects : [],
+    robotModel: robotModel ?? undefined,
   });
   doc.skill.source = { type: 'voice', prompt: text, signature: voiceSignature(mine) };
   doc.intent.natural_language_instruction = text;

@@ -8,6 +8,7 @@ import { Button, IconButton, IconChip, Pill, Slider } from '../components/ui';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import env from '../lib/config';
+import { armLabel, rememberActiveArm } from '../lib/activeArm';
 import { restartDesktopServices } from '../lib/desktopConfig';
 import { ARM_ID_RE, CatalogArm, NewArm, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
 
@@ -57,6 +58,7 @@ function ArmCatalog() {
     const r = await robotCatalog.list();
     if (r.ok) {
       setArms(r.robots);
+      rememberActiveArm(armLabel(r.robots.find((a) => a.active)));
       setError(null);
     } else setError(r.message);
   };
@@ -121,6 +123,7 @@ function ArmCatalog() {
     if (r.ok) {
       setArms(r.robots);
       const blocked = r.report?.status !== 'READY';
+      if (!blocked) rememberActiveArm(armLabel(a));
       const restarted = blocked ? false : await restartDesktopServices();
       setMsg({
         text: blocked

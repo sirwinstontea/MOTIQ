@@ -12,6 +12,8 @@ import {
   SkillDoc,
   touched,
 } from '../skills';
+import { activeArmModel, armLabel, rememberActiveArm } from '../lib/activeArm';
+import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
 import { skillFromVoice } from '../skills/fromVoice';
 import type { VoiceCommand } from '../skills/fromVoice';
 import { generateSkill } from '../skills/generate';
@@ -60,6 +62,13 @@ function dropVoiceCopies(saved: SkillDoc[]): SkillDoc[] {
 }
 
 export function useSkills() {
+  useEffect(() => {
+    if (!robotCatalogReady()) return;
+    robotCatalog.list().then((r) => {
+      if (!r.ok) return;
+      rememberActiveArm(armLabel(r.robots.find((a) => a.active)));
+    });
+  }, []);
   const { notify } = useNotify();
   const [custom, setCustom] = useState<SkillDoc[]>([]);
   const [reviews, setReviews] = useState<Record<string, Review>>({});
@@ -187,7 +196,7 @@ export function useSkills() {
         setCustom((prev) => prev.filter((s) => s.skill.id !== id));
       };
       if (cmd.skip) return drop();
-      const doc = skillFromVoice(cmd, id);
+      const doc = skillFromVoice(cmd, id, activeArmModel());
       if (!doc) return;
       if (findDuplicate(doc, skillsRef.current)) return drop();
       const isNew = !skillsRef.current.some((s) => s.skill.id === id);

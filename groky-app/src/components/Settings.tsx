@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import env from '../lib/config';
+import { armLabel, rememberActiveArm } from '../lib/activeArm';
 import { restartDesktopServices } from '../lib/desktopConfig';
 import {
   fetchChooserState,
@@ -72,6 +73,8 @@ export default function Settings({ open, onClose }: Props) {
       }
       const st = await fetchChooserState();
       setState(st);
+      const active = st.catalog?.find((r) => r.id === st.hardware?.active_robot);
+      rememberActiveArm(armLabel(active));
     } catch (e: any) {
       setState(null);
       setErr(String(e?.message ?? e));
@@ -107,6 +110,10 @@ export default function Settings({ open, onClose }: Props) {
       const st = await selectChooserRobot(id);
       setState(st);
       const ready = st.report?.status === 'READY';
+      if (ready) {
+        const chosen = st.catalog?.find((r) => r.id === (st.hardware?.active_robot || id));
+        rememberActiveArm(armLabel(chosen));
+      }
       const restarted = ready ? await restartDesktopServices() : false;
       const label = st.report?.label || st.report?.status || 'updated';
       setMsg(

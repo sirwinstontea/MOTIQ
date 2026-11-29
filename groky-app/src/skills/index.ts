@@ -330,6 +330,7 @@ type Make = {
   success?: string[];
   objects?: EnvObject[];
   builtin?: boolean;
+  robotModel?: string;
 };
 
 export function makeSkill(m: Make): SkillDoc {
@@ -350,7 +351,7 @@ export function makeSkill(m: Make): SkillDoc {
       natural_language_instruction: m.description,
       success_conditions: m.success ?? [],
     },
-    robot: { device: m.device, model: profiles[m.device].robot.model },
+    robot: { device: m.device, model: m.robotModel?.trim() || profiles[m.device].robot.model },
     environment: {
       coordinate_system: 'world',
       units: 'meters',

@@ -2,6 +2,7 @@
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { armLabel } from '../src/lib/activeArm';
 import { cameraStartsOn } from '../src/lib/desktopConfig';
 import { armMotionHeaders, learnedSkillRunsNow, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { validateSkill } from '../src/skills/index';
@@ -116,6 +117,21 @@ check('a desktop simulation asks the bridge to refuse a physical arm', () => {
     armMotionHeaders({ toArm: true, armTargetReal: false, bridgeSimKnown: undefined, desktopBackend: '' }),
     {},
   );
+});
+
+check('a saved skill names the selected arm', () => {
+  assert.equal(armLabel({ brand: 'UFACTORY', model: 'xArm5' }), 'UFACTORY xArm5');
+  assert.equal(armLabel({ brand: 'KUKA', model: 'KUKA KR 6' }), 'KUKA KR 6');
+  const cmd: VoiceCommand = {
+    id: 'c-arm',
+    text: 'Put the orange screw in the blue bucket.',
+    calls: [{ name: 'arm_pick_and_place', args: { object: 'orange screw', destination: 'blue bucket' } }],
+  };
+  const named = skillFromVoice(cmd, 'skill_xarm', 'UFACTORY xArm5');
+  assert.equal(named!.robot.model, 'UFACTORY xArm5');
+  assert.equal(named!.robot.device, 'arm');
+  const fallback = skillFromVoice(cmd, 'skill_ur_default');
+  assert.equal(fallback!.robot.model, 'Universal Robots UR5e');
 });
 
 check('synthetic desktop leaves the camera off', () => {
