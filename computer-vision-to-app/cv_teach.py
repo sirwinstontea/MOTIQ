@@ -7,7 +7,12 @@ Same idea as the app's live "watch" (groky-app/src/skills/fromVision.ts, Watcher
 """
 from __future__ import annotations
 
+import ctypes
+import gc
+import json
+import os
 import subprocess
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -55,7 +60,8 @@ class Seen:
 class WorldDetector:
     """YOLO-World with the CLASSES vocabulary; loaded once (setting the classes runs CLIP, which is slow)."""
     _model = None
-    _lock = threading.Lock()
+    _users = 0
+    _lock = threading.RLock()
 
     @classmethod
     def model(cls):
@@ -67,8 +73,32 @@ class WorldDetector:
                 cls._model = m
             return cls._model
 
+    def __enter__(self):
+        with self._lock:
+            type(self)._users += 1
+            self._live = self.model()
+        return self
+
+    def __exit__(self, *exc):
+        self._live = None
+        drop = None
+        with self._lock:
+            type(self)._users = max(0, type(self)._users - 1)
+            if type(self)._users == 0 and os.environ.get("MOTIQ_KEEP_DETECTOR") != "1":
+                drop = type(self)._model
+                type(self)._model = None
+        if drop is not None:
+            del drop
+            gc.collect()
+            try:
+                ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except OSError:
+                pass
+        return False
+
     def process_frame(self, img) -> list[Seen]:
-        r = self.model().predict(img, conf=CONF, verbose=False)[0]
+        model = getattr(self, "_live", None) or self.model()
+        r = model.predict(img, conf=CONF, verbose=False)[0]
         best: dict[str, Seen] = {}  # one per class: the most confident
         for (x1, y1, x2, y2), c, k in zip(r.boxes.xyxyn.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist()):
             name = r.names[int(k)]
@@ -163,6 +193,34 @@ def transcribe(grok, video: Path, tmp: Path, log: Log) -> str:
     return (box.get("text") or "").strip()
 
 
+def detect_tracks(files: list[Path]) -> tuple[dict[str, "Track"], int]:
+    """Run YOLO-World in a child process. The child exits, so the weights do not stay in the teach server."""
+    worker = Path(__file__).with_name("cv_detect_once.py")
+    env = os.environ.copy()
+    cv = str(Path(__file__).resolve().parents[1] / "computer-vision")
+    env["PYTHONPATH"] = cv + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    proc = subprocess.run(
+        [sys.executable, str(worker)],
+        input=json.dumps([str(f) for f in files]),
+        capture_output=True,
+        text=True,
+        timeout=180,
+        cwd=str(Path(__file__).parent),
+        env=env,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "detector failed").strip().splitlines()
+        raise RuntimeError(err[-1] if err else "detector failed")
+    line = next((ln for ln in reversed(proc.stdout.splitlines()) if ln.startswith("{")), "")
+    data = json.loads(line)
+    tracks: dict[str, Track] = {}
+    for key, raw in data.get("tracks", {}).items():
+        track = Track(raw["label"], raw.get("color"))
+        track.seen = [tuple(item) for item in raw.get("seen", [])]
+        tracks[key] = track
+    return tracks, int(data.get("hands") or 0)
+
+
 def analyze(video: Path, grok, goal: Optional[str] = None, log: Log = lambda k, m: None) -> VideoTokens:
     """Detect and track the objects in every sampled frame, then one token per object that changed place."""
     with tempfile.TemporaryDirectory(prefix="motiq-cv-") as d:
@@ -178,20 +236,7 @@ def analyze(video: Path, grok, goal: Optional[str] = None, log: Log = lambda k, 
         tracks: dict[str, Track] = {}
         hands = 0
         try:
-            tracker = WorldDetector()
-            for i, f in enumerate(files):
-                img = cv2.imread(str(f))
-                t = i / FPS
-                hand = False
-                for o in tracker.process_frame(img):
-                    if o.label.lower() in HANDS:
-                        hand = True
-                        continue
-                    noun, col = english(o.label, o.color)
-                    key = f"{noun}|{col or ''}"
-                    x, y, w, h = o.bbox
-                    tracks.setdefault(key, Track(noun, col)).seen.append((t, x + w / 2, y + h / 2, o.bbox))
-                hands += hand
+            tracks, hands = detect_tracks(files)
         except Exception as e:  # noqa: BLE001 — no weights / no ultralytics: still allow goal fallback
             log("cv", f"detector unavailable ({e}); continuing with speech/goal only")
         duration = len(files) / FPS
