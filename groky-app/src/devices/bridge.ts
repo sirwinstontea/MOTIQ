@@ -1,4 +1,6 @@
 import env from '../lib/config';
+import { desktopBackend } from '../lib/desktopConfig';
+import { simFromHealth, stackIsSimulation } from '../lib/simStack';
 import { armWorld, detect, resolveObject, runArm, verify } from '../robot/runtime';
 import { simInfo, simulate } from './sim';
 import { ARM_TASK_TOOLS, DeviceId, deviceIds, devices, splitToolName } from './tools';
@@ -14,7 +16,8 @@ export type Health = {
 // last /health answer per device: is that bridge on SIM=1 (URSim mirrored into RoboDK, physical arm never used)?
 const bridgeSim: Partial<Record<DeviceId, boolean>> = {};
 /** true when the PC stack runs SIM=1, so "real" runs go to URSim + RoboDK and never to the physical arm */
-export const bridgeIsSim = (id: DeviceId) => bridgeSim[id] === true;
+export const bridgeIsSim = (id: DeviceId) => stackIsSimulation(bridgeSim[id], desktopBackend());
+export const armSimKnown = (): boolean | undefined => bridgeSim.arm;
 
 // SIM=1 stacks also hold the PHYSICAL UR5e for "Run on real arm": its last /health status (null = no physical arm)
 export type RealArmStatus = { reachable: boolean; ready: boolean; ip?: string; note?: string; mode?: string; safety?: string };
@@ -172,8 +175,8 @@ export async function ping(id: DeviceId): Promise<Health> {
   try {
     const res = await request(`${url}/health`, {}, 2500);
     const info = await res.json().catch(() => undefined);
-    const pa = (info as { physical_arm?: { sim?: unknown } } | undefined)?.physical_arm;
-    if (pa) bridgeSim[id] = pa.sim === true;
+    const known = simFromHealth(info as { simulation?: boolean; physical_arm?: { sim?: boolean } } | undefined);
+    if (typeof known === 'boolean') bridgeSim[id] = known;
     if (info && typeof info === 'object') bridgeReal[id] = ((info as { real_arm?: RealArmStatus }).real_arm ?? null);
     return { state: res.ok ? 'online' : 'offline', ms: Date.now() - started, info };
   } catch {

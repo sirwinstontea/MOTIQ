@@ -26,8 +26,11 @@ import { useHistory } from './src/hooks/useHistory';
 import { useKeyboardVisible } from './src/hooks/useKeyboard';
 import { NotifyProvider, useNotify } from './src/hooks/useNotify';
 import type { SkillDoc } from './src/skills';
-import env from './src/lib/config';
 import { useSkills } from './src/hooks/useSkills';
+import { devices } from './src/devices';
+import { armSimKnown } from './src/devices/bridge';
+import { desktopBackend } from './src/lib/desktopConfig';
+import { learnedSkillRunsNow } from './src/lib/simStack';
 import type { VoiceCommand } from './src/skills/fromVoice';
 import { useVoice } from './src/hooks/useVoice';
 import Cameras from './src/screens/Cameras';
@@ -91,26 +94,31 @@ function Main() {
   const voice = useVoice({ onLevel, onAsked: history.add, onCommand, onToolError });
   // Show Motion recordings become skills: saved to the Skills tab as drafts that still need approving
   const saveRef = useRef<((doc: SkillDoc) => SkillDoc | undefined) | null>(null);
+  const runSimRef = useRef<((id: string) => void) | null>(null);
   const onSkill = useCallback(
     (doc: SkillDoc, problems: string[]) => {
       const dup = saveRef.current?.(doc);
       if (dup) return dup.skill.id; // save() already said it's a copy of an existing skill: use that one
+      const sim = learnedSkillRunsNow(armSimKnown(), desktopBackend(), devices.arm.url ?? '');
       notify({
         kind: problems.length ? 'warn' : 'ok',
         title: `Learned "${doc.skill.name}"`,
         body: problems.length
-          ? `Saved to Skills, but it has a problem: ${problems[0]}`
-          : !env.armUrl
-            ? 'Saved to Skills. Motion runs it in the simulator.'
-            : 'Saved to Skills. Motion will tell you what the arm will do and wait for your yes before it moves.',
+          ? `Saved, but it has a problem: ${problems[0]}`
+          : sim
+            ? 'Running it in simulation.'
+            : 'Saved. Say yes before it moves the real arm.',
       });
       return doc.skill.id;
     },
     [notify],
   );
-  const cam = useCamera(voice, onSkill);
+  const cam = useCamera(voice, onSkill, (id) => runSimRef.current?.(id));
   const skills = useSkills();
   saveVoiceRef.current = skills.saveVoice;
+  runSimRef.current = (id) => {
+    void skills.start(id, 'voice');
+  };
   useEffect(() => {
     saveRef.current = skills.save;
   }, [skills.save]);

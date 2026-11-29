@@ -10,6 +10,7 @@ type DesktopCfg = Partial<{
   EXPO_PUBLIC_XAI_API_KEY: string;
   EXPO_PUBLIC_VISION_SOURCES: string;
   MOTIQ_DESKTOP: string;
+  MOTIQ_BACKEND: string;
 }>;
 
 declare global {
@@ -39,6 +40,10 @@ export function isMotiqDesktop(): boolean {
     /* ignore */
   }
   return false;
+}
+
+export function desktopBackend(): string {
+  return desktopEnv('MOTIQ_BACKEND');
 }
 
 export function desktopEnv(key: keyof DesktopCfg): string {

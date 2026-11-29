@@ -6,6 +6,9 @@ import { look } from '../lib/vision';
 import { setArmLooker } from '../robot/runtime';
 import type { SkillDoc } from '../skills';
 import { skillFromRecording, teachReady } from '../skills/fromVision';
+import { armSimKnown, devices } from '../devices';
+import { desktopBackend } from '../lib/desktopConfig';
+import { learnedSkillRunsNow } from '../lib/simStack';
 import { useNotify } from './useNotify';
 import type { Voice } from './useVoice';
 
@@ -15,7 +18,11 @@ const SAME = 'SAME';
 
 // onSkill saves the skill written from a Show Motion recording (problems = what's left after Grok's repair round)
 // and returns the id it is saved under (an existing skill's id if it was a copy of one)
-export function useCamera(voice: Voice, onSkill?: (doc: SkillDoc, problems: string[]) => string) {
+export function useCamera(
+  voice: Voice,
+  onSkill?: (doc: SkillDoc, problems: string[]) => string,
+  onRunSim?: (id: string) => void,
+) {
   const ref = useRef<CameraHandle>(null);
   const [looking, setLooking] = useState(false);
   const [enabled, setEnabledState] = useState(true);
@@ -178,13 +185,19 @@ export function useCamera(voice: Voice, onSkill?: (doc: SkillDoc, problems: stri
 
       const id = onSkill?.(out.doc, out.problems) ?? out.doc.skill.id;
       const name = out.doc.skill.name;
-      // Motion answers out loud and runs it; run failures come back as notifications from useSkills
-      voice.teach({
-        summary: out.summary,
-        skillId: id,
-        skillName: name,
-        transcript: String((out.doc.skill.source as any)?.transcript ?? ''),
-      });
+      const runNow = !out.problems.length && learnedSkillRunsNow(armSimKnown(), desktopBackend(), devices.arm.url ?? '');
+      if (runNow) {
+        // Simulation does not wait for a spoken yes, and does not need a live Grok session to start.
+        onRunSim?.(id);
+      } else if (!out.problems.length) {
+        // Real arm: Motion asks out loud and run_skill stays locked until the user says yes.
+        voice.teach({
+          summary: out.summary,
+          skillId: id,
+          skillName: name,
+          transcript: String((out.doc.skill.source as any)?.transcript ?? ''),
+        });
+      }
     } catch (e: any) {
       const msg = String(e?.message ?? e);
       voice.progress({

@@ -256,6 +256,7 @@ function injectDesktopConfig() {
     EXPO_PUBLIC_XAI_API_KEY: xai,
     EXPO_PUBLIC_VISION_SOURCES: 'arm,webcam',
     MOTIQ_DESKTOP: '1',
+    MOTIQ_BACKEND: configuredBackend(),
     MOTIQ_SESSION_TOKEN: sessionToken,
     MOTIQ_STATUS: statusText,
     MOTIQ_PORTS: p,

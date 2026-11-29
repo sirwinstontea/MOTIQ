@@ -2,6 +2,7 @@
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { learnedSkillRunsNow, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { validateSkill } from '../src/skills/index';
 
 let failed = 0;
@@ -75,6 +76,26 @@ check('a teach summary uses the quoted goal, not the YOLO report', () => {
   assert.ok(cmd);
   assert.equal(cmd!.text, 'Put the orange screw in the blue bucket.');
   assert.equal(cmd!.calls[0].args.destination, 'blue bucket');
+});
+
+check('simulation runs a learned skill without a yes; a real arm does not', () => {
+  assert.equal(stackIsSimulation(undefined, 'mock'), true);
+  assert.equal(stackIsSimulation(undefined, 'robodk_sim'), true);
+  assert.equal(stackIsSimulation(undefined, ''), false);
+  assert.equal(stackIsSimulation(false, 'mock'), false);
+  assert.equal(stackIsSimulation(true, ''), true);
+  assert.equal(learnedSkillRunsNow(undefined, 'mock', 'http://127.0.0.1:8080'), true);
+  assert.equal(learnedSkillRunsNow(false, 'mock', 'http://127.0.0.1:8080'), false);
+  assert.equal(learnedSkillRunsNow(undefined, '', 'http://127.0.0.1:8080'), false);
+  assert.equal(learnedSkillRunsNow(undefined, '', ''), true);
+  const mockHealth = {
+    simulation: true,
+    physical_arm: { sim: false, note: 'no physical UR driver' },
+  };
+  assert.equal(simFromHealth(mockHealth), true);
+  assert.equal(simFromHealth({ simulation: false, physical_arm: { sim: false } }), false);
+  assert.equal(simFromHealth({ physical_arm: { sim: true } }), true);
+  assert.equal(simFromHealth({}), undefined);
 });
 
 check('an unclear sentence does not invent a skill', () => {
