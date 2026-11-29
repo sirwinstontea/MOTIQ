@@ -1,4 +1,5 @@
 // Run a skill against the arm model without touching anything: feasibility check + data for the preview.
+import { isTemplateArm, sketchRefusal } from '../lib/activeArm';
 import { applyArm, ArmState, evaluate, initialArm, Keyframe, World, worldFromEnv } from '../robot/arm';
 import { armOpts, deviceOf, isLookStep, primitivesOf, primLabel } from './index';
 import type { SkillDoc, SkillStep } from './schema';
@@ -88,6 +89,23 @@ export function dryRun(doc: SkillDoc, start: ArmState = initialArm()): DryRun {
       const label = `${step.action} · ${primLabel(call)}`;
       const out = applyArm(call.primitive, call.parameters, state, world, opts, prims);
       if (!out.ok) {
+        if (!isTemplateArm(doc.robot?.model) && sketchRefusal(out.error ?? '')) {
+          warnings.push(
+            `Step ${i + 1} (${step.action}): the on-screen arm can't confirm this move. RoboDK checks it.`,
+          );
+          beats.push({
+            step: i,
+            prim: j,
+            label,
+            note: 'RoboDK checks this move',
+            warn: true,
+            scan: false,
+            seconds: 0.5,
+            frames: hold(0.5),
+            joints: state.joints,
+          });
+          continue;
+        }
         error = `Step ${i + 1} (${step.action}), ${out.error?.startsWith(call.primitive) ? out.error : `${call.primitive}: ${out.error}`}`;
         beats.push({
           step: i,

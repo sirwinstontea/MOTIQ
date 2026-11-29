@@ -20,3 +20,15 @@ export function rememberActiveArm(model: string | null | undefined) {
 export function activeArmModel(): string | null {
   return current;
 }
+
+// No catalog reply yet, or the template UR5e: the on-screen sketch is the right check.
+export function isTemplateArm(model: string | null | undefined): boolean {
+  const name = (model ?? '').trim();
+  if (!name) return true;
+  return /ur5e/i.test(name);
+}
+
+// The UR5e sketch refused a pose. Another arm lets RoboDK decide.
+export function sketchRefusal(error: string): boolean {
+  return /out of reach|singularity|outside its range|below the|can't reach|table limit/i.test(error);
+}

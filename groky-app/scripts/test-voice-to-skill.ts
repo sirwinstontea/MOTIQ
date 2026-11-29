@@ -2,10 +2,11 @@
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
-import { armLabel } from '../src/lib/activeArm';
+import { armLabel, isTemplateArm, sketchRefusal } from '../src/lib/activeArm';
 import { cameraStartsOn } from '../src/lib/desktopConfig';
 import { armMotionHeaders, learnedSkillRunsNow, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
-import { validateSkill } from '../src/skills/index';
+import { dryRun } from '../src/skills/dryrun';
+import { makeSkill, validateSkill } from '../src/skills/index';
 
 let failed = 0;
 const check = (name: string, fn: () => void) => {
@@ -132,6 +133,32 @@ check('a saved skill names the selected arm', () => {
   assert.equal(named!.robot.device, 'arm');
   const fallback = skillFromVoice(cmd, 'skill_ur_default');
   assert.equal(fallback!.robot.model, 'Universal Robots UR5e');
+});
+
+check('another arm is not refused by the UR5e sketch', () => {
+  assert.equal(isTemplateArm(null), true);
+  assert.equal(isTemplateArm('Universal Robots UR5e'), true);
+  assert.equal(isTemplateArm('UFACTORY xArm5'), false);
+  assert.equal(sketchRefusal('MOVE_ABOVE: (0.9000, 0.1000, 0.2000) is out of reach'), true);
+  assert.equal(sketchRefusal('MOVE_ABOVE: no object "widget". Known: none'), false);
+  const step = {
+    id: 'step_001',
+    action: 'VISIT' as const,
+    primitive_sequence: [{ primitive: 'MOVE_TO_POSE', parameters: { x: 2, y: 0, z: 0.3 } }],
+  };
+  const base = {
+    id: 'far',
+    name: 'Reach past the sketch',
+    description: 'Move far',
+    device: 'arm' as const,
+    icon: 'flash-outline' as const,
+    steps: [step],
+  };
+  const other = dryRun(makeSkill({ ...base, robotModel: 'UFACTORY xArm5' }));
+  assert.equal(other.error, undefined);
+  assert.ok(other.warnings.some((w) => w.includes('RoboDK')));
+  const ur = dryRun(makeSkill({ ...base, id: 'far-ur', robotModel: 'Universal Robots UR5e' }));
+  assert.ok(ur.error);
 });
 
 check('synthetic desktop leaves the camera off', () => {
