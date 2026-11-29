@@ -146,6 +146,21 @@ check('yes in simulation approves sim when choice is open', () => {
   assert.equal(currentPlan()?.target, 'sim');
 });
 
+check('yes in simulation rejects real-only plan (no place swap)', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick'], { choice: false, target: 'real' });
+  assert.equal(userSaid('yes, in simulation', 'voice'), 'rejected');
+  assert.equal(currentPlan()?.state, 'rejected');
+  assert.equal(currentPlan()?.target, 'real');
+});
+
+check('yes on the real arm rejects sim-only plan', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick'], { choice: false, target: 'sim' });
+  assert.equal(userSaid('yes, on the real arm', 'typed'), 'rejected');
+  assert.equal(currentPlan()?.state, 'rejected');
+});
+
 check('yes not on the real arm rejects real-only plan', () => {
   __resetForTests();
   propose('pick the screw', ['pick'], { choice: false, target: 'real' });

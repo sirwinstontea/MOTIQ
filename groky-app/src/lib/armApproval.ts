@@ -58,6 +58,8 @@ export function approve(via: Plan['via'], target?: Target): boolean {
   if (plan?.state !== 'pending') return false;
   const t = target ?? plan.target;
   if (plan.choice && !t) return false;
+  // Fixed-place plans (real-only / sim-only) cannot be approved for the other place.
+  if (!plan.choice && plan.target && t && t !== plan.target) return false;
   set({ ...plan, state: 'approved', approvedAt: Date.now(), via, target: t });
   return true;
 }
@@ -155,16 +157,21 @@ export function userSaid(
     }
     if (where === 'both') return 'need_target';
     // Place alone is not approval — need an explicit yes (e.g. "yes, simulation").
-    if (where && isYes(text)) return approve(via, where) ? 'approved' : 'need_target';
+    // Naming a place that the pending plan cannot run (e.g. "yes in sim" on a real-only plan)
+    // must not approve — that previously unlocked real-arm tools after a sim request.
+    if (where && isYes(text)) {
+      if (!plan.choice && plan.target && where !== plan.target) return reject(), 'rejected';
+      return approve(via, where) ? 'approved' : 'need_target';
+    }
     if (isYes(text)) return approve(via) ? 'approved' : 'need_target';
     // Pure place answer when a choice is required: "simulation" / "real arm" after they were asked where.
-    if (where && plan.choice) return approve(via, where), 'approved';
+    if (where && plan.choice) return approve(via, where) ? 'approved' : 'need_target';
     expire(); // they answered with something else (a change, a new task): Motion proposes again
     return 'new_request';
   }
   if (plan.state === 'approved') {
     if (isNo(text) || (isShortApproval(text) && rejectsPlace(text))) return reject(), 'rejected';
-    // switching place after approving ("actually, in simulation") moves the approval there
+    // switching place after approving ("actually, in simulation") only when the plan allowed a choice
     if (where && where !== 'both' && plan.choice && where !== plan.target) {
       set({ ...plan, target: where, approvedAt: Date.now(), via });
       return 'approved';

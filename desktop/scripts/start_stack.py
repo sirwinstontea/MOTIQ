@@ -105,6 +105,11 @@ def main() -> int:
     py_rc = pick_python(venv_python(RC))
     py_cv = pick_python(venv_python(CV), Path(py_rc))
 
+    # Non-editable pip installs put robot_control in site-packages; point data roots at the
+    # bundled robot_controller tree shipped next to start_stack.py.
+    os.environ.setdefault("MOTIQ_ROOT", str(ROOT))
+    os.environ.setdefault("MOTIQ_ROBOT_CONTROLLER", str(RC))
+
     # Desktop binds every service to loopback. Vision/teach CLIs default to 0.0.0.0 and have no auth —
     # never expose them on the LAN from this launcher (camera frames + API key spend).
     vision_url = ""

@@ -120,6 +120,8 @@ async function startStack() {
   const env = {
     ...process.env,
     MOTIQ_ROOT: root,
+    // Bundled tree for non-editable site-packages installs (objects/, config/, runs/).
+    MOTIQ_ROBOT_CONTROLLER: path.join(root, 'robot_controller'),
     MOTIQ_PYTHON: found.python,
     MOTIQ_SESSION_TOKEN: sessionToken,
     BRIDGE_KEY: key,
