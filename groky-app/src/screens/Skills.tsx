@@ -11,7 +11,9 @@ import { teachReady, visionReady } from '../skills/fromVision';
 import { Button, IconButton, IconChip, Pill } from '../components/ui';
 import { bridgeRealArm, devices } from '../devices';
 import { useDevices } from '../hooks/useDevices';
+import { desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { useFullAccess } from '../lib/fullAccess';
+import { onDeviceSimHint, onDeviceSimLabel, simPlaceName, simRunLabel } from '../lib/simStack';
 import { confirmAction } from '../lib/confirm';
 import { ago } from '../lib/time';
 import { isLearned } from '../skills/store';
@@ -248,11 +250,14 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
   const run = skills.run?.skillId === id ? skills.run : null;
   const active = run?.state === 'running';
   const busy = skills.running && !active;
+  const desktop = isMotiqDesktop();
+  const backend = desktopBackend();
   const real = !!devices[device].url;
   const offline = ready && status[device].state === 'offline';
-  // the PC stack runs SIM=1: the bridge's "real arm" is URSim mirrored into RoboDK, not the physical UR
-  const roboDK = (status[device].info as { physical_arm?: { sim?: boolean } } | undefined)?.physical_arm?.sim === true;
-  const realName = roboDK ? 'RoboDK' : 'real arm';
+  // physical_arm.sim is true for every desktop simulation, including Mock. The backend says which one.
+  const bridgeSim = (status[device].info as { physical_arm?: { sim?: boolean } } | undefined)?.physical_arm?.sim === true;
+  const place = desktop ? simPlaceName(backend, bridgeSim) : bridgeSim ? 'RoboDK' : 'real arm';
+  const roboDK = place === 'RoboDK';
   const st = skills.stats[id];
   useFullAccess(); // re-check when full access is turned on/off
   const blocked = physicalBlock(skill, real, roboDK);
@@ -268,7 +273,9 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
     confirmAction(
       `Delete "${skill.skill.name}"?`,
       isLearned(skill)
-        ? 'It is also removed from the robot PC (learned skills store). This cannot be undone.'
+        ? desktop
+          ? 'It is also removed from this computer. This cannot be undone.'
+          : 'It is also removed from the robot PC (learned skills store). This cannot be undone.'
         : 'This cannot be undone.',
       'Delete',
       () => skills.remove(id),
@@ -307,7 +314,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
             ? { label: 'done', tone: 'ok' as const }
             : null;
   if (statusPill && run)
-    statusPill.label += run.where === 'robot' ? ' · real arm' : run.where === 'real' ? ` · ${realName}` : ' · tablet sim';
+    statusPill.label += run.where === 'robot' ? ' · real arm' : run.where === 'real' ? ` · ${place}` : ' · simulation';
   const reviewPill = skill.review?.approved
     ? skill.safety?.physical_execution_allowed
       ? { label: 'approved · real', tone: 'ok' as const }
@@ -325,7 +332,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
     : offline
       ? 'the arm bridge is offline'
       : blocked;
-  const directSim = roboDK && !realWhyNot;
+  const directSim = bridgeSim && !realWhyNot;
   // SIM=1 stack with the physical UR5e attached too: "Real arm" runs it on the physical arm (camera + force moves
   // only, real-robot approval required), next to "Run in RoboDK"
   const realArm = roboDK && !offline ? bridgeRealArm(device) : null;
@@ -340,7 +347,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
     if (!physicalWhyNot)
       return Alert.alert(
         `Run "${skill.skill.name}" on the REAL arm?`,
-        'The physical UR5e will move. Keep the emergency stop in reach.',
+        'The real arm will move. Keep the emergency stop in reach.',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Run on real arm', style: 'destructive', onPress: () => start('robot') },
@@ -404,7 +411,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
           <Button label="Stop" icon="hand-left" variant="danger" size="sm" onPress={skills.stop} />
         ) : (
           <Button
-            label={choosing ? 'Cancel' : directSim ? 'Run in RoboDK' : 'Run'}
+            label={choosing ? 'Cancel' : directSim ? simRunLabel(desktop ? backend : '', bridgeSim) : 'Run'}
             icon={choosing ? 'close' : 'play'}
             size="sm"
             variant={choosing ? 'ghost' : directSim ? 'primary' : 'secondary'}
@@ -429,9 +436,9 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
         <View style={s.chooser}>
           <Text style={s.chooserTitle}>Where should it run?</Text>
           <View style={s.reviewRow}>
-            <Button label="Tablet sim" icon="tablet-landscape-outline" size="sm" onPress={() => start('sim')} />
+            <Button label={onDeviceSimLabel(desktop)} icon="desktop-outline" size="sm" onPress={() => start('sim')} />
             <Button
-              label={roboDK ? 'RoboDK' : 'Real arm'}
+              label={place === 'real arm' ? 'Real arm' : place}
               icon={roboDK ? 'desktop-outline' : 'hardware-chip-outline'}
               size="sm"
               variant="primary"
@@ -442,18 +449,16 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
               <Button label="Approve" icon="shield-checkmark-outline" size="sm" variant="ghost" onPress={review} />
             )}
           </View>
-          <Text style={s.meta}>Tablet sim: runs on this tablet only, nothing is sent to the PC or RoboDK.</Text>
+          <Text style={s.meta}>{onDeviceSimHint(desktop)}</Text>
           {realWhyNot ? (
-            <Text style={[s.meta, { color: c.warn }]}>{roboDK ? 'RoboDK' : 'Real arm'}: {realWhyNot}</Text>
-          ) : roboDK ? (
-            <Text style={s.meta}>
-              RoboDK: runs on the PC simulation (URSim mirrored live into RoboDK, simulated gripper). The physical arm
-              does not move.
-            </Text>
+            <Text style={[s.meta, { color: c.warn }]}>{place}: {realWhyNot}</Text>
+          ) : place === 'RoboDK' ? (
+            <Text style={s.meta}>RoboDK checks the move. The real arm does not move.</Text>
+          ) : place === 'Mock' ? (
+            <Text style={s.meta}>Mock runs on this computer. The arm does not move.</Text>
           ) : (
             <Text style={[s.meta, { color: c.warn }]}>
-              Real arm: locate and small steps move the physical UR5e; pick, place and push run through the robot
-              controller. Keep the stop button in reach.
+              The real arm moves only after you approve it. Keep the stop button in reach.
             </Text>
           )}
         </View>
@@ -475,7 +480,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
         <View style={s.details}>
           <Text style={s.desc}>{skill.skill.description || 'No description.'}</Text>
           <Text style={s.meta}>
-            UR5e · {skill.steps.length} step{skill.steps.length === 1 ? '' : 's'} · {primitiveCount(skill)} primitives ·{' '}
+            {skill.robot?.model || 'Arm'} · {skill.steps.length} step{skill.steps.length === 1 ? '' : 's'} · {primitiveCount(skill)} primitives ·{' '}
             {builtin ? 'built-in' : sourceLabel(src)}
           </Text>
 
@@ -532,7 +537,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
 
           <Text style={s.stats}>
             {run && run.state !== 'running'
-              ? runSummary(run, realName)
+              ? runSummary(run, place)
               : st
                 ? `ran ${st.runs}× · ${st.ok}/${st.runs} ok · last ${ago(st.lastAt)}${real ? '' : ' · simulated'}`
                 : real
@@ -585,10 +590,18 @@ function sourceIcon(src?: SourceInfo): keyof typeof Ionicons.glyphMap {
         : 'sparkles-outline';
 }
 
-function runSummary(run: Run, realName = 'real arm') {
+function runSummary(run: Run, place = 'real arm') {
   const secs = (((run.endedAt ?? Date.now()) - run.startedAt) / 1000).toFixed(1);
   const label = { done: 'finished', failed: 'failed', stopped: 'stopped', running: 'running' }[run.state];
-  return `${label} in ${secs}s ${run.where === 'robot' ? 'on the real arm' : run.where === 'real' ? (realName === 'RoboDK' ? 'in RoboDK' : 'on the real arm') : 'in the tablet sim'}${run.via === 'voice' ? ' · by Motion' : ''}`;
+  const where =
+    run.where === 'robot'
+      ? 'on the real arm'
+      : run.where === 'real'
+        ? place === 'real arm'
+          ? 'on the real arm'
+          : `in ${place}`
+        : 'in simulation';
+  return `${label} in ${secs}s ${where}${run.via === 'voice' ? ' · by Motion' : ''}`;
 }
 
 function Steps({ skill, run }: { skill: SkillDoc; run: Run | null }) {

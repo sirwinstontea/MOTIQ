@@ -10,6 +10,30 @@ export function stackIsSimulation(known: SimKnowledge, backend: string): boolean
   return backend === 'mock' || backend === 'robodk_sim';
 }
 
+/** One-tap run label. A Mock stack must not say RoboDK. */
+export function simRunLabel(backend: string, bridgeSim: boolean): string {
+  if (backend === 'mock') return 'Run';
+  if (backend === 'robodk_sim' || bridgeSim) return 'Run in RoboDK';
+  return 'Run';
+}
+
+/** Where a bridge simulation run is reported. Mock stays Mock even when the bridge sim flag is set. */
+export function simPlaceName(backend: string, bridgeSim: boolean): string {
+  if (backend === 'mock') return 'Mock';
+  if (backend === 'robodk_sim' || bridgeSim) return 'RoboDK';
+  return 'real arm';
+}
+
+export function onDeviceSimLabel(desktop: boolean): string {
+  return desktop ? 'On this computer' : 'On this device';
+}
+
+export function onDeviceSimHint(desktop: boolean): string {
+  return desktop
+    ? 'Runs on this computer. The arm does not move.'
+    : 'Runs on this device only. Nothing is sent to the robot.';
+}
+
 export function learnedSkillRunsNow(known: SimKnowledge, backend: string, armUrl: string): boolean {
   if (!armUrl) return true;
   return stackIsSimulation(known, backend);

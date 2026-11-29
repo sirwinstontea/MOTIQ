@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, isTemplateArm, sketchRefusal } from '../src/lib/activeArm';
 import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
-import { armMotionHeaders, learnedSkillRunsNow, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
+import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, simPlaceName, simRunLabel, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { makeSkill, validateSkill } from '../src/skills/index';
 
@@ -167,6 +167,15 @@ check('synthetic desktop leaves the camera off', () => {
   assert.equal(cameraStartsOn(true, 'off', 'webcam'), false);
   assert.equal(cameraStartsOn(true, 'on', 'synthetic'), true);
   assert.equal(cameraStartsOn(false, null, 'synthetic'), true);
+});
+
+check('a mock run is not labeled RoboDK or a tablet', () => {
+  assert.equal(simRunLabel('mock', true), 'Run');
+  assert.equal(simRunLabel('robodk_sim', true), 'Run in RoboDK');
+  assert.equal(simPlaceName('mock', true), 'Mock');
+  assert.equal(simPlaceName('robodk_sim', false), 'RoboDK');
+  assert.equal(/tablet|UR5e/i.test(onDeviceSimHint(true)), false);
+  assert.match(onDeviceSimHint(true), /this computer/);
 });
 
 check('desktop settings never tell the user to start a server', () => {
