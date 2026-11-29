@@ -1666,9 +1666,9 @@ class DigitalTwinProxy:
                 data = {"ok": False, "status": "bad_reply", "reason": f"HTTP {r.status_code}"}
             return r.status_code, data
         except httpx.HTTPError as e:
+            log.warning("digital twin unreachable: %s", e.__class__.__name__)
             return 503, {"ok": False, "status": "service_unavailable", "state": "DISCONNECTED",
-                         "reason": "digital twin service not running (robot_controller: python -m "
-                                   f"robot_control.digital_twin.cli serve --config ...): {e.__class__.__name__}"}
+                         "reason": "Digital twin is not running."}
 
 
 def parse_twin_body(body: Any) -> dict:

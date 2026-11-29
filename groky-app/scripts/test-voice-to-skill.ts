@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
-import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, simPlaceName, simRunLabel, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
+import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, showCellCards, simPlaceName, simRunLabel, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { makeSkill, validateSkill } from '../src/skills/index';
@@ -198,6 +198,11 @@ check('a mock run is not labeled RoboDK or a tablet', () => {
   assert.equal(simPlaceName('robodk_sim', false), 'RoboDK');
   assert.equal(/tablet|UR5e/i.test(onDeviceSimHint(true)), false);
   assert.match(onDeviceSimHint(true), /this computer/);
+});
+
+check('desktop skills hide the cell tools', () => {
+  assert.equal(showCellCards(true), false);
+  assert.equal(showCellCards(false), true);
 });
 
 check('desktop settings never tell the user to start a server', () => {

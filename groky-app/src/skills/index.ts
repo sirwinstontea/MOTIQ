@@ -554,7 +554,7 @@ const push = (oid: string) =>
   makeSkill({
     id: `arm_push_${oid}`,
     name: `Push the ${objName(oid)}`,
-    description: `Real arm: the camera finds the ${objName(oid)}, the arm comes down beside it until it feels the table (force sensor), pushes it 5 cm ${PUSH_DIRECTION[oid]}, lifts and goes back (needs the touch offset taught once). SIM=1: RoboDK / URSim on the taught push path.`,
+    description: `Pushes the ${objName(oid)} 5 cm ${PUSH_DIRECTION[oid]}.`,
     device: 'arm',
     icon: 'arrow-forward-circle-outline',
     builtin: true,
@@ -581,7 +581,7 @@ const screwInBucket: SkillDoc = (() => {
     id: 'arm_sim_screw_in_bucket',
     name: 'Put the orange screw in the blue bucket',
     description:
-      'Simulation (RoboDK / URSim): the arm picks up the orange screw, drops it inside the blue bucket, checks it was released there and goes home. The real arm has no gripper, so this runs in RoboDK only.',
+      'Picks up the orange screw and puts it in the blue bucket.',
     device: 'arm',
     icon: 'cube-outline',
     builtin: true,

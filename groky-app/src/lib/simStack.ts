@@ -28,6 +28,11 @@ export function onDeviceSimLabel(desktop: boolean): string {
   return desktop ? 'On this computer' : 'On this device';
 }
 
+/** Calibration and the digital twin are the UR cell. The desktop skills page does not show them. */
+export function showCellCards(desktop: boolean): boolean {
+  return !desktop;
+}
+
 export function onDeviceSimHint(desktop: boolean): string {
   return desktop
     ? 'Runs on this computer. The arm does not move.'

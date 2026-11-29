@@ -13,7 +13,7 @@ import { bridgeRealArm, devices } from '../devices';
 import { useDevices } from '../hooks/useDevices';
 import { desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { useFullAccess } from '../lib/fullAccess';
-import { onDeviceSimHint, onDeviceSimLabel, simPlaceName, simRunLabel } from '../lib/simStack';
+import { onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel } from '../lib/simStack';
 import { confirmAction } from '../lib/confirm';
 import { ago } from '../lib/time';
 import { isLearned } from '../skills/store';
@@ -84,12 +84,12 @@ export default function Skills({ skills }: { skills: SkillsApi }) {
 
 
         <View style={[s.grid, twoCols && s.gridTwo]}>
-          {calibrationReady() && (
+          {showCellCards(isMotiqDesktop()) && calibrationReady() && (
             <View style={twoCols ? s.half : undefined}>
               <CalibrationCard onStart={() => setCalibrating(true)} refreshKey={calibrating} />
             </View>
           )}
-          {digitalTwinReady() && (
+          {showCellCards(isMotiqDesktop()) && digitalTwinReady() && (
             <View style={twoCols ? s.half : undefined}>
               <DigitalTwinCard onOpen={() => setTwinOpen(true)} refreshKey={twinOpen} />
             </View>
@@ -154,7 +154,7 @@ function CalibrationCard({ onStart, refreshKey }: { onStart: () => void; refresh
       setDetail(
         r.active_calibration.valid && rec
           ? `${rec.calibration_id} · hold-out ${rec.quality.holdout_error_mm ?? '–'} mm`
-          : (r.active_calibration.reason ?? 'Arm camera (D435) to UR5e flange, read-only'),
+          : (r.active_calibration.reason ?? 'Camera to the arm flange'),
       );
     });
     return () => {
@@ -222,7 +222,7 @@ function DigitalTwinCard({ onOpen, refreshKey }: { onOpen: () => void; refreshKe
         <IconChip icon="git-compare-outline" />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.name} numberOfLines={1}>
-            Sync Digital Twin (UR5e + RealSense)
+            Digital twin
           </Text>
           <Text style={s.meta} numberOfLines={1}>
             {detail}

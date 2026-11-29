@@ -70,7 +70,7 @@ export default function DigitalTwinPanel({ onClose }: { onClose: () => void }) {
         <SafeAreaView edges={['top', 'bottom']} style={s.wrap}>
           <View style={s.card}>
             <View style={s.head}>
-              <Text style={s.title}>Sync Digital Twin (UR5e + RealSense)</Text>
+              <Text style={s.title}>Digital twin</Text>
               <Pill label={state} tone={stateTone(state)} dot />
               <IconButton icon="close" size={32} onPress={onClose} label="Close" />
             </View>
