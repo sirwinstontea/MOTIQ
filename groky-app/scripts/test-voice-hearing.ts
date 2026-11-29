@@ -11,6 +11,7 @@ import {
   userSaid,
 } from '../src/lib/armApproval';
 import { inputTranscription, TRANSCRIBE_KEYTERMS } from '../src/voice/transcription';
+import { FULL_ACCESS_NOTE, PROMPT, proposePlanTool } from '../src/voice/prompt';
 
 let failed = 0;
 const check = (name: string, fn: () => void) => {
@@ -22,6 +23,20 @@ const check = (name: string, fn: () => void) => {
     console.error(`FAIL ${name}\n  ${e.message}`);
   }
 };
+
+check('voice prompt runs simulation without a yes and waits for the real arm', () => {
+  assert.equal(/tablet/i.test(PROMPT), false);
+  assert.equal(/do it right away/i.test(PROMPT), false);
+  assert.equal(/local network/i.test(PROMPT), false);
+  assert.match(PROMPT, /do NOT wait for a spoken yes/);
+  assert.match(PROMPT, /real arm moves\s+only after the person agrees/);
+  const tool = JSON.stringify(proposePlanTool);
+  assert.match(tool, /do not wait for a yes/i);
+  assert.equal(/never skip/i.test(tool), false);
+  assert.match(FULL_ACCESS_NOTE(true), /do not wait for a yes/i);
+  assert.match(FULL_ACCESS_NOTE(false), /without a yes/i);
+  assert.match(FULL_ACCESS_NOTE(true), /real-arm move/i);
+});
 
 check('transcription enables grok-transcribe without language lock', () => {
   const t = inputTranscription('');
