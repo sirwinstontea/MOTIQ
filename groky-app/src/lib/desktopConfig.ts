@@ -34,6 +34,16 @@ declare global {
   }
 }
 
+/** Whether the Talk camera should open a device. A stored choice wins.
+ *  The desktop default (synthetic) stays off so a normal PC is not asked for a webcam
+ *  until the user turns the camera on or picks a live source. */
+export function cameraStartsOn(desktop: boolean, stored: string | null, visionMode: string): boolean {
+  if (stored === 'on') return true;
+  if (stored === 'off') return false;
+  if (!desktop) return true;
+  return visionMode === 'webcam' || visionMode === 'realsense';
+}
+
 export function isMotiqDesktop(): boolean {
   try {
     if (typeof window !== 'undefined' && window.__MOTIQ_DESKTOP__?.MOTIQ_DESKTOP === '1') return true;

@@ -2,6 +2,7 @@
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { cameraStartsOn } from '../src/lib/desktopConfig';
 import { learnedSkillRunsNow, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { validateSkill } from '../src/skills/index';
 
@@ -96,6 +97,14 @@ check('simulation runs a learned skill without a yes; a real arm does not', () =
   assert.equal(simFromHealth({ simulation: false, physical_arm: { sim: false } }), false);
   assert.equal(simFromHealth({ physical_arm: { sim: true } }), true);
   assert.equal(simFromHealth({}), undefined);
+});
+
+check('synthetic desktop leaves the camera off', () => {
+  assert.equal(cameraStartsOn(true, null, 'synthetic'), false);
+  assert.equal(cameraStartsOn(true, null, 'webcam'), true);
+  assert.equal(cameraStartsOn(true, 'off', 'webcam'), false);
+  assert.equal(cameraStartsOn(true, 'on', 'synthetic'), true);
+  assert.equal(cameraStartsOn(false, null, 'synthetic'), true);
 });
 
 check('an unclear sentence does not invent a skill', () => {

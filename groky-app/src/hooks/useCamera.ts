@@ -7,7 +7,7 @@ import { setArmLooker } from '../robot/runtime';
 import type { SkillDoc } from '../skills';
 import { skillFromRecording, teachReady } from '../skills/fromVision';
 import { armSimKnown, devices } from '../devices';
-import { desktopBackend } from '../lib/desktopConfig';
+import { cameraStartsOn, desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { learnedSkillRunsNow } from '../lib/simStack';
 import { useNotify } from './useNotify';
 import type { Voice } from './useVoice';
@@ -25,14 +25,29 @@ export function useCamera(
 ) {
   const ref = useRef<CameraHandle>(null);
   const [looking, setLooking] = useState(false);
-  const [enabled, setEnabledState] = useState(true);
+  const [enabled, setEnabledState] = useState(() => !isMotiqDesktop());
   const [watching, setWatching] = useState(false);
   const lastSeen = useRef('');
 
   useEffect(() => {
-    AsyncStorage.getItem(KEY)
-      .then((v) => v === 'off' && setEnabledState(false))
-      .catch(() => {});
+    let cancelled = false;
+    (async () => {
+      const stored = await AsyncStorage.getItem(KEY).catch(() => null);
+      if (cancelled) return;
+      let mode = 'synthetic';
+      if (isMotiqDesktop()) {
+        try {
+          const cfg = await window.motiqDesktop?.getConfig?.();
+          if (cfg?.visionMode) mode = String(cfg.visionMode);
+        } catch {
+          /* synthetic until Settings says otherwise */
+        }
+      }
+      if (!cancelled) setEnabledState(cameraStartsOn(isMotiqDesktop(), stored, mode));
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const setEnabled = (on: boolean) => {
