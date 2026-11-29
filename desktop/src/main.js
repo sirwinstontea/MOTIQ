@@ -345,6 +345,7 @@ ipcMain.handle('motiq:export-diagnostics', async () => {
     filters: [{ name: 'JSON', extensions: ['json'] }],
   });
   if (r.canceled || !r.filePath) return null;
+  const found = findPython(motiqRoot(), { packaged: app.isPackaged });
   const payload = {
     at: new Date().toISOString(),
     status: statusText,
@@ -354,15 +355,16 @@ ipcMain.handle('motiq:export-diagnostics', async () => {
     firstRunComplete: !!store.get('firstRunComplete'),
     hasApiKey: Boolean(loadApiKey(store)),
     packaged: app.isPackaged,
-    trainingPack: hasTrainingPack(),
+    trainingPack: await hasTrainingPack(found.python),
   };
   fs.writeFileSync(r.filePath, JSON.stringify(payload, null, 2));
   return r.filePath;
 });
 
-ipcMain.handle('motiq:training-pack-status', () => ({
-  installed: hasTrainingPack(),
-}));
+ipcMain.handle('motiq:training-pack-status', async () => {
+  const found = findPython(motiqRoot(), { packaged: app.isPackaged });
+  return { installed: await hasTrainingPack(found.python) };
+});
 
 ipcMain.handle('motiq:ensure-training-pack', async () => {
   const root = motiqRoot();

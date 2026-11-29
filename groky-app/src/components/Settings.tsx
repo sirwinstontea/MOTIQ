@@ -26,6 +26,7 @@ import {
 import { setFullAccess, useFullAccess } from '../lib/fullAccess';
 import { devices } from '../devices';
 import { Colors, Mode, radius, shadowFloat, type, useStyles, useTheme } from '../theme';
+import ObjectsWizard from './ObjectsWizard';
 import { Button, IconButton, Segmented } from './ui';
 
 const modes: { id: Mode; label: string }[] = [
@@ -182,6 +183,13 @@ export default function Settings({ open, onClose }: Props) {
               <Row key={d.label} label={d.label} value={d.url || 'simulated'} last={i === all.length - 1} />
             ))}
             <Text style={s.hint}>Edit .env and restart Expo to change bridge / vision URLs.</Text>
+
+            <Text style={s.overline}>Objects</Text>
+            <Text style={s.sectionHint}>
+              Name objects for open-vocabulary detection now. Improve accuracy downloads the optional local training pack only
+              when you ask.
+            </Text>
+            <ObjectsWizard />
 
             <Text style={s.overline}>Hardware</Text>
             <Text style={s.sectionHint}>

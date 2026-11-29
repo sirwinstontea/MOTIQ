@@ -219,6 +219,11 @@ async function ensureRuntime(hooks = {}) {
   if (fs.existsSync(destDir)) {
     fs.rmSync(destDir, { recursive: true, force: true });
   }
+  try {
+    fs.unlinkSync(trainingMarker());
+  } catch {
+    /* ignore */
+  }
   fs.mkdirSync(root, { recursive: true });
   if (process.platform === 'win32') {
     // Windows 10+ ships tar.exe that understands gzip.
@@ -277,8 +282,25 @@ function trainingMarker() {
   return path.join(runtimeRoot(), '.training-ok');
 }
 
-function hasTrainingPack() {
-  return fs.existsSync(trainingMarker());
+async function pythonImports(python, modules) {
+  const code = [
+    'import importlib.util',
+    `mods = ${JSON.stringify(modules)}`,
+    'missing = [m for m in mods if importlib.util.find_spec(m) is None]',
+    'raise SystemExit(1 if missing else 0)',
+  ].join('\n');
+  await run(python, ['-c', code]);
+}
+
+async function hasTrainingPack(python) {
+  if (!fs.existsSync(trainingMarker())) return false;
+  if (!python || !fs.existsSync(python)) return false;
+  try {
+    await pythonImports(python, ['torch', 'ultralytics']);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -289,7 +311,7 @@ function hasTrainingPack() {
  * @param {{ onStatus?: (s: string) => void }} [hooks]
  */
 async function ensureTrainingPack(python, motiqRoot, hooks = {}) {
-  if (hasTrainingPack()) {
+  if (await hasTrainingPack(python)) {
     hooks.onStatus?.('Training pack already installed');
     return { ok: true, already: true };
   }
