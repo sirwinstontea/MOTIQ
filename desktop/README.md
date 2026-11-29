@@ -6,7 +6,7 @@ Unsigned builds for now (SmartScreen / Gatekeeper may warn).
 
 ## What you get
 
-1. **Install Motiq** — `.exe` / `.dmg` / AppImage via `electron-builder` (see below).
+1. **Run Motiq** — from a clone today. Installers are built by CI and published only when a version tag exists.
 2. **Your objects** — Settings → Objects: name items for YOLO-World (no training required). Optional Colab ONNX later.
 3. **Any RoboDK arm** — Robots → **Import RoboDK**: pick a `.robot` / `.rdk`; Motiq fits the demo cell and marks the arm READY for `robodk_sim`.
 4. **Voice / video → sim** — Talk or Show Motion. The task runs in Mock or RoboDK and is saved as a skill.
@@ -50,13 +50,18 @@ BRIDGE_KEY=dev-secret-key BACKEND=mock VISION_MODE=synthetic \
 # Prefer BACKEND=mock when RoboDK is not installed; use robodk_sim when it is.
 ```
 
-## Download (Discord-style)
+## Download
 
-1. Get the latest **MotiqSetup.exe** / **.dmg** / **AppImage** from [GitHub Releases](https://github.com/sirwinstontea/MOTIQ/releases).
-2. Double-click to install (Windows: per-user NSIS, no admin) and open Motiq.
-3. Finish the ≤3-screen first-run wizard (API key → camera → arm). Motiq downloads a relocatable Python on first launch.
+No GitHub Release is published yet. The [Releases](https://github.com/sirwinstontea/MOTIQ/releases) page stays empty until a `v*` tag is pushed. Until then, run Motiq from a clone:
 
-No ports, terminals, Node, or `.env` files for end users.
+```bash
+cd desktop
+npm install
+npm run build:web
+npm start
+```
+
+The first-run wizard is three screens: API key (optional), camera, and arm. The arm starts as Mock, which needs no RoboDK. A published installer is what hides Node and Python from the person using the app. This clone path still uses Node to start Electron.
 
 ## Build installers (unsigned)
 

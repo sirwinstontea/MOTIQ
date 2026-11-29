@@ -1,8 +1,8 @@
 import env from './config';
 import { xaiFetch } from './xai';
 
-const SYSTEM =
-  'You are the eyes of a UR5e robot arm working on a table. Describe what matters for the arm: objects, colours, ' +
+export const LOOK_SYSTEM =
+  'You are the eyes of the selected robot arm, working at a table. Describe what matters for the arm: objects, colours, ' +
   'rough positions (left/right/near/far), people, obstacles. Max 3 short sentences. If asked a yes/no question, start with yes or no.';
 
 function outputText(j: any): string {
@@ -23,7 +23,7 @@ export async function look(
     model: env.visionModel,
     store: false,
     input: [
-      { role: 'system', content: SYSTEM },
+      { role: 'system', content: LOOK_SYSTEM },
       {
         role: 'user',
         content: [
