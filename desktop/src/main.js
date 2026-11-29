@@ -415,7 +415,7 @@ function setupAutoUpdater() {
     autoUpdater.logger = {
       info: (msg) => updaterLogger('log', msg),
       warn: (msg) => updaterLogger('warn', msg),
-      error: (msg) => updaterLogger('warn', msg),
+      error: (msg) => updaterLogger('error', msg),
       debug: () => {},
     };
     autoUpdater.on('update-available', (info) => {

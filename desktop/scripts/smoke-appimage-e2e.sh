@@ -36,7 +36,7 @@ for _ in $(seq 1 40); do
   sleep 1
 done
 
-READY_LINE="$(grep -E 'ready  bridge=http://127\.0\.0\.1:[0-9]+' "$LOG" | tail -1)"
+READY_LINE="$(grep -E 'ready  bridge=http://127\.0\.0\.1:[0-9]+' "$LOG" | tail -1 || true)"
 if [[ -z "$READY_LINE" ]]; then
   echo "AppImage stack never reported ready" >&2
   tail -50 "$LOG" >&2 || true
