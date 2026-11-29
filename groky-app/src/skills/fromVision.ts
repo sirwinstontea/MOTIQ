@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import { FileSystemUploadType, uploadAsync } from 'expo-file-system/legacy';
 import env from '../lib/config';
-import { cameraMissingHint, isMotiqDesktop, teachMissingHint } from '../lib/desktopConfig';
+import { cameraMissingHint, isMotiqDesktop, sessionHeaders, teachMissingHint } from '../lib/desktopConfig';
 import type { Recording } from '../lib/recorder';
 import { generateSkill, Generated } from './generate';
 
@@ -242,6 +242,7 @@ export type PickedVideo = { uri: string; file?: Blob; mimeType?: string | null; 
 async function teach(path: string, init: RequestInit, note: string, source: Record<string, unknown>, fileUri?: string) {
   if (!env.teachServer) throw new Error(teachMissingHint(isMotiqDesktop()));
   const url = `${env.teachServer}${path}`;
+  const headers = { ...sessionHeaders(), ...((init.headers as Record<string, string>) ?? {}) };
   let status: number;
   let text: string;
   try {
@@ -249,12 +250,12 @@ async function teach(path: string, init: RequestInit, note: string, source: Reco
       const up = await uploadAsync(url, fileUri, {
         httpMethod: 'POST',
         uploadType: FileSystemUploadType.BINARY_CONTENT,
-        headers: (init.headers as Record<string, string>) ?? {},
+        headers,
       });
       status = up.status;
       text = up.body;
     } else {
-      const r = await fetch(url, { method: 'POST', ...init });
+      const r = await fetch(url, { method: 'POST', ...init, headers });
       status = r.status;
       text = await r.text();
     }

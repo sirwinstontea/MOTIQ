@@ -70,6 +70,14 @@ def session_matches(presented: str | None, expected: str | None) -> bool:
     return (presented or "").strip() == expected
 
 
+def session_open(presented: str | None, expected: str | None) -> bool:
+    """Skill and video routes. No token configured means a dev stack. A desktop token must match."""
+    expected = (expected or "").strip()
+    if not expected:
+        return True
+    return (presented or "").strip() == expected
+
+
 def apply_voice_key(key: str) -> None:
     """Point the planner at a new key without restarting vision, the arm, or this process. Does not print the key."""
     global GROK
@@ -183,11 +191,19 @@ class Handler(BaseHTTPRequestHandler):
         self._cors()
         self.end_headers()
 
+    def _open(self) -> bool:
+        if session_open(self.headers.get("X-Motiq-Session"), os.environ.get("MOTIQ_SESSION_TOKEN")):
+            return True
+        self._send(401, {"ok": False, "error": "unauthorized"})
+        return False
+
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         if path == "/health":
             return self._send(200, {"ok": True, "mock": GROK.is_mock})
         if path == "/skills":
+            if not self._open():
+                return None
             skills = []
             for f in sorted(SKILLS_DIR.glob("*.json")) if SKILLS_DIR.exists() else []:
                 try:
@@ -201,6 +217,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if not path.startswith("/skills/"):
             return self._send(404, {"ok": False, "error": "not found"})
+        if not self._open():
+            return None
         f = skill_file(unquote(path.removeprefix("/skills/")))
         if f is None:
             return self._send(400, {"ok": False, "error": "bad skill id"})
@@ -348,14 +366,20 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/voice_key":
             return self._voice_key(int(self.headers.get("Content-Length") or 0))
         if url.path == "/skills":
+            if not self._open():
+                return None
             return self._save_skill(int(self.headers.get("Content-Length") or 0))
         if url.path == "/teach_frames":
+            if not self._open():
+                return None
             n = int(self.headers.get("Content-Length") or 0)
             if not 0 < n <= MAX_BYTES:
                 return self._send(400, {"ok": False, "error": "empty or too large"})
             return self._frames(n)
         if url.path != "/teach":
             return self._send(404, {"ok": False, "error": "not found"})
+        if not self._open():
+            return None
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0:
             return self._send(400, {"ok": False, "error": "send the video file as the request body"})

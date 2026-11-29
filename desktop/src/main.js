@@ -148,6 +148,7 @@ async function startStack() {
 
   const p = await ensurePorts();
   sessionToken = crypto.randomBytes(24).toString('hex');
+  store.set('sessionToken', sessionToken);
   const backend = configuredBackend();
   const visionMode = store.get('visionMode', 'synthetic');
   const xai = loadApiKey(store);

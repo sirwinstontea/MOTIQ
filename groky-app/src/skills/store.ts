@@ -2,6 +2,7 @@
 // by the teach server (computer-vision-to-app/teach_server.py -> computer-vision/data/skills/learned/<id>.json).
 // The app keeps its own copy; the file is the one that survives a reinstall.
 import env from '../lib/config';
+import { sessionHeaders } from '../lib/desktopConfig';
 import type { SkillDoc } from './schema';
 
 export const isLearned = (doc: SkillDoc) =>
@@ -12,7 +13,8 @@ async function call(path: string, init?: RequestInit, timeout = 5000): Promise<a
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeout);
   try {
-    const r = await fetch(`${env.teachServer}${path}`, { ...init, signal: ctl.signal });
+    const headers = { ...sessionHeaders(), ...((init?.headers as Record<string, string>) ?? {}) };
+    const r = await fetch(`${env.teachServer}${path}`, { ...init, headers, signal: ctl.signal });
     return r.ok ? await r.json().catch(() => null) : null;
   } catch {
     return null; // the PC copy is a backup: never fail the app over it

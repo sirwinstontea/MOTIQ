@@ -7,6 +7,10 @@ TEACH="${TEACH_URL:-http://127.0.0.1:18001}"
 BRIDGE="${BRIDGE_URL:-http://127.0.0.1:18080}"
 KEY="${BRIDGE_KEY:-dev-secret-key-12}"
 GOAL="${GOAL:-Put the orange screw in the blue bucket.}"
+SESSION_ARGS=()
+if [[ -n "${MOTIQ_SESSION:-}" ]]; then
+  SESSION_ARGS=(-H "X-Motiq-Session: $MOTIQ_SESSION")
+fi
 
 echo "== health =="
 curl -sf "$TEACH/health" >/dev/null
@@ -47,7 +51,7 @@ print("ok", len(JPEG))
 PY
 
 echo "== POST /teach_frames =="
-RESP="$(curl -sf -X POST "$TEACH/teach_frames" -H "Content-Type: application/json" --data-binary @/tmp/motiq-teach-frames.json)"
+RESP="$(curl -sf "${SESSION_ARGS[@]}" -X POST "$TEACH/teach_frames" -H "Content-Type: application/json" --data-binary @/tmp/motiq-teach-frames.json)"
 TEACH_SPEECH="$(printf '%s' "$RESP" | GOAL="$GOAL" python3 -c '
 import json, os, sys
 d = json.load(sys.stdin)
@@ -80,7 +84,7 @@ process.stdout.write(JSON.stringify(doc));
 echo "$DOC" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['skill']['id'], [s['action'] for s in d['steps']])"
 
 echo "== save skill on teach server =="
-curl -sf -X POST "$TEACH/skills" -H "Content-Type: application/json" -d "$DOC" | python3 -m json.tool
+curl -sf "${SESSION_ARGS[@]}" -X POST "$TEACH/skills" -H "Content-Type: application/json" -d "$DOC" | python3 -m json.tool
 
 if curl -sf -H "X-Bridge-Key: $KEY" "$BRIDGE/health" >/dev/null 2>&1; then
   echo "== execute on mock bridge =="
@@ -98,7 +102,7 @@ ffmpeg -y -hide_banner -loglevel error \
   -f lavfi -i "color=c=0x0000FF:s=80x160:d=3:r=30" \
   -filter_complex "[0][1]overlay=x='if(lt(t,1),40+360*t,400)':y=220[a];[a][2]overlay=x=500:y=160" \
   -c:v libx264 -crf 18 -pix_fmt yuv420p /tmp/motiq-e2e-move.mp4
-curl -sf -X POST "$TEACH/teach" -H "Content-Type: video/mp4" --data-binary @/tmp/motiq-e2e-move.mp4 -o /tmp/motiq-e2e-move.json
+curl -sf "${SESSION_ARGS[@]}" -X POST "$TEACH/teach" -H "Content-Type: video/mp4" --data-binary @/tmp/motiq-e2e-move.mp4 -o /tmp/motiq-e2e-move.json
 SEEN="$(python3 - <<'PY'
 import json
 d = json.load(open("/tmp/motiq-e2e-move.json"))

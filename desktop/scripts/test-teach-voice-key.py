@@ -68,7 +68,20 @@ def main() -> None:
         assert health == 200 and health_body["mock"] is False
 
         status, body = post(port, "/skills", {"nope": True}, None)
+        assert status == 401, body
+        status, body = post(port, "/skills", {"nope": True}, "wrong")
+        assert status == 401, body
+        status, body = post(port, "/skills", {"nope": True}, "session-test")
         assert status == 400, body
+        teach = urllib.request.Request(
+            f"http://127.0.0.1:{port}/teach", data=b"", headers={"Content-Type": "video/mp4"}, method="POST")
+        try:
+            urllib.request.urlopen(teach, timeout=5)
+            raise AssertionError("teach without a session was accepted")
+        except urllib.error.HTTPError as e:
+            assert e.code == 401, e.code
+        health, _ = get(port, "/health")
+        assert health == 200
 
         status, body = post(port, "/voice_key", {"key": ""}, "session-test")
         assert status == 200 and body["mock"] is True

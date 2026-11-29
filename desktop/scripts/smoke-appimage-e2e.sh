@@ -64,9 +64,18 @@ PY
   if [[ -n "$DISCOVERED_KEY" ]]; then
     BRIDGE_KEY="$DISCOVERED_KEY"
   fi
+  MOTIQ_SESSION="$(python3 - <<'PY' "$KEY_FILE"
+import json, sys
+print(json.load(open(sys.argv[1])).get("sessionToken", ""))
+PY
+)"
 fi
 if [[ -z "$BRIDGE_KEY" ]]; then
   echo "Could not discover bridgeKey from fresh profile" >&2
+  exit 1
+fi
+if [[ -z "${MOTIQ_SESSION:-}" ]]; then
+  echo "Could not discover sessionToken from fresh profile" >&2
   exit 1
 fi
 
@@ -93,11 +102,13 @@ fi
 BRIDGE_URL="http://127.0.0.1:${BRIDGE_PORT}" \
 TEACH_URL="http://127.0.0.1:${TEACH_PORT}" \
 BRIDGE_KEY="$BRIDGE_KEY" \
+MOTIQ_SESSION="$MOTIQ_SESSION" \
 bash "$DESKTOP/scripts/e2e-voice-skill.sh"
 
 BRIDGE_URL="http://127.0.0.1:${BRIDGE_PORT}" \
 TEACH_URL="http://127.0.0.1:${TEACH_PORT}" \
 BRIDGE_KEY="$BRIDGE_KEY" \
+MOTIQ_SESSION="$MOTIQ_SESSION" \
 bash "$DESKTOP/scripts/e2e-video-skill.sh"
 
 echo "packaged AppImage voice/video E2E OK"

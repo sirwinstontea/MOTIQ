@@ -122,6 +122,12 @@ export async function restartDesktopServices(): Promise<boolean> {
   }
 }
 
+/** Sent with teach and skill requests when the desktop shell minted a session. */
+export function sessionHeaders(): Record<string, string> {
+  const session = desktopEnv('MOTIQ_SESSION_TOKEN');
+  return session ? { 'X-Motiq-Session': session } : {};
+}
+
 export function desktopEnv(key: keyof DesktopCfg): string {
   try {
     const cfg = (typeof window !== 'undefined' && (window.__MOTIQ_DESKTOP__ || globalThis.__MOTIQ_DESKTOP__)) || {};
