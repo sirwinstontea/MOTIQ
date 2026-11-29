@@ -99,7 +99,20 @@ REFUSED_PRIMITIVES = {"rotate_roll", "rotate_pitch", "move_joints", "move_to_pos
 # small relative step moves the app sends ("move the arm 5 cm up"): run on the PHYSICAL arm via ur_jog
 STEP_MOVES = {"move_left", "move_right", "move_forward", "move_backward", "move_up", "move_down"}
 UR_JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
-TEMPLATE = HERE.parent / "groky-app" / "src" / "skills" / "templates" / "pick_place_ur5e.json"
+TEMPLATE_CANDIDATES = [
+    HERE.parent / "groky-app" / "src" / "skills" / "templates" / "pick_place_ur5e.json",
+    HERE.parent / "computer-vision" / "skill_pick_place_ur5e.json",
+]
+
+
+def _pick_template() -> Path:
+    for p in TEMPLATE_CANDIDATES:
+        if p.is_file():
+            return p
+    return TEMPLATE_CANDIDATES[0]
+
+
+TEMPLATE = _pick_template()
 
 
 def load_direction_mapping() -> dict[str, tuple[int, int]]:
