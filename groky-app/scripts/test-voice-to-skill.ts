@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { cameraStartsOn } from '../src/lib/desktopConfig';
-import { learnedSkillRunsNow, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
+import { armMotionHeaders, learnedSkillRunsNow, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
 import { validateSkill } from '../src/skills/index';
 
 let failed = 0;
@@ -97,6 +97,25 @@ check('simulation runs a learned skill without a yes; a real arm does not', () =
   assert.equal(simFromHealth({ simulation: false, physical_arm: { sim: false } }), false);
   assert.equal(simFromHealth({ physical_arm: { sim: true } }), true);
   assert.equal(simFromHealth({}), undefined);
+});
+
+check('a desktop simulation asks the bridge to refuse a physical arm', () => {
+  assert.deepEqual(
+    armMotionHeaders({ toArm: true, armTargetReal: false, bridgeSimKnown: undefined, desktopBackend: 'mock' }),
+    { 'X-Require-Sim': '1' },
+  );
+  assert.deepEqual(
+    armMotionHeaders({ toArm: true, armTargetReal: false, bridgeSimKnown: false, desktopBackend: 'mock' }),
+    {},
+  );
+  assert.deepEqual(
+    armMotionHeaders({ toArm: true, armTargetReal: true, bridgeSimKnown: true, desktopBackend: 'mock' }),
+    { 'X-Arm-Target': 'real' },
+  );
+  assert.deepEqual(
+    armMotionHeaders({ toArm: true, armTargetReal: false, bridgeSimKnown: undefined, desktopBackend: '' }),
+    {},
+  );
 });
 
 check('synthetic desktop leaves the camera off', () => {

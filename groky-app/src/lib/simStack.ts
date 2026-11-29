@@ -15,6 +15,23 @@ export function learnedSkillRunsNow(known: SimKnowledge, backend: string, armUrl
   return stackIsSimulation(known, backend);
 }
 
+// Headers for one arm-bridge request. A desktop mock/RoboDK stack asks the bridge to refuse
+// if it is actually driving a physical arm, even before the first /health reply.
+// An explicit health "not simulation" does not send that header. A real-arm run never does.
+export function armMotionHeaders(opts: {
+  toArm: boolean;
+  armTargetReal: boolean;
+  bridgeSimKnown: SimKnowledge;
+  desktopBackend: string;
+}): Record<string, string> {
+  if (!opts.toArm) return {};
+  if (opts.armTargetReal) return { 'X-Arm-Target': 'real' };
+  if (opts.bridgeSimKnown === true) return { 'X-Require-Sim': '1' };
+  if (opts.bridgeSimKnown === false) return {};
+  if (opts.desktopBackend === 'mock' || opts.desktopBackend === 'robodk_sim') return { 'X-Require-Sim': '1' };
+  return {};
+}
+
 // Controller `simulation: true` means motion stays in mock or RoboDK.
 // `physical_arm.sim` can be false on that same stack when no UR driver is installed.
 export function simFromHealth(health: {

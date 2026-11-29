@@ -1,6 +1,6 @@
 import env from '../lib/config';
 import { desktopBackend } from '../lib/desktopConfig';
-import { simFromHealth, stackIsSimulation } from '../lib/simStack';
+import { armMotionHeaders, simFromHealth, stackIsSimulation } from '../lib/simStack';
 import { armWorld, detect, resolveObject, runArm, verify } from '../robot/runtime';
 import { simInfo, simulate } from './sim';
 import { ARM_TASK_TOOLS, DeviceId, deviceIds, devices, splitToolName } from './tools';
@@ -37,8 +37,12 @@ async function request(url: string, init: RequestInit = {}, timeout = 15000) {
   // the app trusts the bridge's SIM flag (it skips the real-robot approval for RoboDK runs), so it also tells the
   // bridge: if that bridge turns out to drive the physical arm, it refuses instead of moving it
   const toArm = url.startsWith(devices.arm.url ?? '\0');
-  const simOnly: Record<string, string> =
-    toArm && armTargetReal ? { 'X-Arm-Target': 'real' } : bridgeSim.arm && toArm ? { 'X-Require-Sim': '1' } : {};
+  const simOnly = armMotionHeaders({
+    toArm,
+    armTargetReal,
+    bridgeSimKnown: bridgeSim.arm,
+    desktopBackend: desktopBackend(),
+  });
   try {
     return await fetch(url, {
       ...init,
