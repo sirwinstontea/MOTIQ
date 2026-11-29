@@ -44,6 +44,26 @@ export function skillsOnPage<T extends { skill: { id: string }; app?: { builtin?
   return skills.filter((s) => !s.app?.builtin || DESKTOP_EXAMPLES.has(s.skill.id));
 }
 
+/** What voice is told it can run. Same set as the desktop page, so a spoken command is not pointed at the UR catalog. */
+export function voiceSkillBriefs<
+  T extends {
+    skill: { id: string; name: string; description: string };
+    app?: { builtin?: boolean };
+    intent?: { natural_language_instruction?: string };
+  },
+>(desktop: boolean, skills: T[]): { id: string; name: string; description: string }[] {
+  return skillsOnPage(desktop, skills).map((s) => ({
+    id: s.skill.id,
+    name: s.skill.name,
+    description: s.intent?.natural_language_instruction || s.skill.description,
+  }));
+}
+
+/** Voice may run a skill only when that skill was offered. A hidden UR demo is not started by a guessed id. */
+export function voiceMayRun(desktop: boolean, skills: Parameters<typeof voiceSkillBriefs>[1], id: string): boolean {
+  return voiceSkillBriefs(desktop, skills).some((s) => s.id === id);
+}
+
 /** Toast under a running skill. Mock must not say RoboDK or URSim. */
 export function runPlacePhrase(opts: {
   steps: number;

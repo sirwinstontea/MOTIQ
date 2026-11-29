@@ -14,7 +14,7 @@ import {
 } from '../skills';
 import { activeArmModel, armLabel, rememberActiveArm } from '../lib/activeArm';
 import { desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
-import { runPlacePhrase } from '../lib/simStack';
+import { runPlacePhrase, voiceMayRun, voiceSkillBriefs } from '../lib/simStack';
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
 import { skillFromVoice } from '../skills/fromVoice';
 import type { VoiceCommand } from '../skills/fromVoice';
@@ -250,6 +250,9 @@ export function useSkills() {
         return { ok: false, error };
       };
       if (!doc) return refuse(`no skill called ${id}`);
+      if (via === 'voice' && !voiceMayRun(isMotiqDesktop(), skillsRef.current, id)) {
+        return refuse('That skill is not on this computer.', doc.skill.name);
+      }
       if (token.current) return refuse('another skill is already running', doc.skill.name);
 
       const me: Token = { cancelled: false };
@@ -375,12 +378,7 @@ export function useSkills() {
 
   // what Grok sees for run_skill
   const getSkills = useCallback(
-    () =>
-      skillsRef.current.map((s) => ({
-        id: s.skill.id,
-        name: s.skill.name,
-        description: s.intent?.natural_language_instruction || s.skill.description,
-      })),
+    () => voiceSkillBriefs(isMotiqDesktop(), skillsRef.current),
     [],
   );
 

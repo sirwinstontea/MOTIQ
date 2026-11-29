@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
-import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras } from '../src/lib/simStack';
+import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { makeSkill, validateSkill } from '../src/skills/index';
@@ -236,6 +236,30 @@ check('desktop skills keep the example and the learned ones', () => {
     ['arm_overview', 'arm_sim_screw_in_bucket', 'skill_learned'],
   );
   assert.equal(skillsOnPage(false, rows).length, rows.length);
+});
+
+check('voice on desktop is not offered the UR catalog', () => {
+  const briefs = voiceSkillBriefs(true, [
+    { skill: { id: 'arm_touch_blue_bucket_01', name: 'Touch', description: 'force sensor' }, app: { builtin: true } },
+    { skill: { id: 'arm_overview', name: 'Overview', description: 'look' }, app: { builtin: true } },
+    {
+      skill: { id: 'learned', name: 'Mine', description: 'file' },
+      app: { builtin: false },
+      intent: { natural_language_instruction: 'put it away' },
+    },
+  ]);
+  assert.deepEqual(briefs.map((b) => b.id), ['arm_overview', 'learned']);
+  assert.equal(briefs[1].description, 'put it away');
+  const offered = [
+    { skill: { id: 'arm_touch_blue_bucket_01', name: 'Touch', description: 'force sensor' }, app: { builtin: true } },
+    { skill: { id: 'learned', name: 'Mine', description: 'file' }, app: { builtin: false } },
+  ];
+  assert.equal(voiceMayRun(true, offered, 'arm_touch_blue_bucket_01'), false);
+  assert.equal(voiceMayRun(true, offered, 'learned'), true);
+  assert.equal(voiceMayRun(false, offered, 'arm_touch_blue_bucket_01'), true);
+  assert.equal(voiceSkillBriefs(false, [
+    { skill: { id: 'arm_touch_blue_bucket_01', name: 'Touch', description: 'force sensor' }, app: { builtin: true } },
+  ]).length, 1);
 });
 
 check('desktop skills hide the cell tools', () => {
