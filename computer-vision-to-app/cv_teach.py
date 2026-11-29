@@ -41,6 +41,14 @@ COLORS = {"rosso": "red", "arancione": "orange", "giallo": "yellow", "verde": "g
 NOUNS = {"tappo": "bucket lid", "anello": "ring", "vite": "screw", "secchio": "bucket"}
 
 MODEL = Path(__file__).resolve().parent.parent / "computer-vision" / "yolov8s-worldv2.pt"
+# Same color names the desktop mock camera uses. Solid demo pieces are not recognized by YOLO-World.
+COLOR_LABELS = {
+    "rosso": "vite_arancione",
+    "arancione": "vite_arancione",
+    "blu": "secchio_blu",
+    "verde": "anello_verde",
+    "bianco": "tappo_bianco",
+}
 # what YOLO-World looks for: the four demo pieces first, then everyday things a person might use instead
 CLASSES = ["orange screw", "blue bucket", "green ring", "white bucket lid", "cup", "bowl", "box", "bottle",
            "pen", "hand"]
@@ -156,6 +164,55 @@ class Track:
             if ((x - x0) ** 2 + (y - y0) ** 2) ** 0.5 > MOVE:
                 return t
         return self.seen[0][0]
+
+
+def _hue_name(hue: float, sat: float, val: float) -> str | None:
+    if sat < 40:
+        if val > 190:
+            return "bianco"
+        return None
+    if hue < 10 or hue >= 165:
+        return "rosso"
+    if hue < 22:
+        return "arancione"
+    if hue < 36:
+        return "giallo"
+    if hue < 85:
+        return "verde"
+    if hue < 135:
+        return "blu"
+    if hue < 165:
+        return "viola"
+    return None
+
+
+def color_blobs(img) -> list[Seen]:
+    """Colored blocks on a light table. Empty when the frame has none, so a real scene still uses YOLO-World."""
+    if img is None or img.size == 0:
+        return []
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (0, 50, 40), (180, 255, 255))
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    height, width = img.shape[:2]
+    min_area = width * height * 0.003
+    found: list[Seen] = []
+    for cnt in contours:
+        if cv2.contourArea(cnt) < min_area:
+            continue
+        x, y, w, h = cv2.boundingRect(cnt)
+        roi = hsv[y:y + h, x:x + w]
+        sat = cv2.inRange(roi, (0, 40, 40), (180, 255, 255))
+        if cv2.countNonZero(sat) < 20:
+            continue
+        hue, saturation, value, _ = cv2.mean(roi, sat)
+        label = COLOR_LABELS.get(_hue_name(hue, saturation, value) or "")
+        if not label:
+            continue
+        found.append(Seen(label, None, 0.9, (x / width, y / height, w / width, h / height)))
+    return found
 
 
 def die_with_parent() -> None:

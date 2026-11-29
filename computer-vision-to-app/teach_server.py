@@ -113,6 +113,23 @@ def camera_missed_move(tokens) -> bool:
     return not any(getattr(t, "canonical", None) == "move" for t in tokens)
 
 
+def seen_task(tokens) -> str:
+    """A plain put-sentence when the camera saw what moved and where it ended. Empty otherwise."""
+    for t in tokens:
+        if getattr(t, "canonical", None) != "move":
+            continue
+        target = next((o for o in t.objects if getattr(o, "role", "") == "target"), None)
+        dest = next((o for o in t.objects if getattr(o, "role", "") == "dest"), None)
+        if target is None or dest is None:
+            continue
+        obj = f"{target.color + ' ' if target.color else ''}{target.name}".strip()
+        where = f"{dest.color + ' ' if dest.color else ''}{dest.name}".strip()
+        if not obj or not where:
+            continue
+        return f"Put the {obj} into the {where}."
+    return ""
+
+
 def summarize(vt: VideoTokens) -> str:
     """Plain-language version of the tokens, the same shape the app's Learn-from-camera summary uses."""
     lines = []
@@ -131,6 +148,7 @@ def summarize(vt: VideoTokens) -> str:
     dur = f"{vt.duration_s:.0f} s " if vt.duration_s else ""
     goal = (getattr(vt, "goal_hint", None) or "").strip()
     return "\n".join(filter(None, [
+        seen_task(vt.tokens),
         "The camera did not see a clear move. The skill uses what you said." if camera_missed_move(vt.tokens) else "",
         f"A person recorded a {dur}demonstration video of a task for the robot arm.",
         f"Objects in the scene: {objects}.",

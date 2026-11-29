@@ -11,31 +11,57 @@ import sys
 
 import cv2
 
-from cv_teach import FPS, HANDS, WorldDetector, english
+from cv_teach import FPS, HANDS, MOVE, WorldDetector, color_blobs, english
+
+
+def _add(tracks: dict, hands: int, index: int, objects) -> int:
+    t = index / FPS
+    hand = False
+    for obj in objects:
+        if obj.label.lower() in HANDS:
+            hand = True
+            continue
+        noun, col = english(obj.label, obj.color)
+        key = f"{noun}|{col or ''}"
+        x, y, w, h = obj.bbox
+        seen = tracks.setdefault(key, {"label": noun, "color": col, "seen": []})
+        seen["seen"].append([t, x + w / 2, y + h / 2, list(obj.bbox)])
+    return hands + int(hand)
+
+
+def _moved(tracks: dict) -> bool:
+    for raw in tracks.values():
+        seen = raw.get("seen") or []
+        if len(seen) < 2:
+            continue
+        x0, y0 = seen[0][1], seen[0][2]
+        x1, y1 = seen[-1][1], seen[-1][2]
+        if ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 > MOVE:
+            return True
+    return False
 
 
 def main() -> int:
     frames = json.loads(sys.stdin.read() or "[]")
+    images = [cv2.imread(path) for path in frames]
+    color_tracks: dict[str, dict] = {}
+    color_hands = 0
+    for i, img in enumerate(images):
+        if img is None:
+            continue
+        color_hands = _add(color_tracks, color_hands, i, color_blobs(img))
+    if _moved(color_tracks):
+        json.dump({"hands": color_hands, "tracks": color_tracks, "detector": "color"}, sys.stdout)
+        return 0
+
     tracks: dict[str, dict] = {}
     hands = 0
     with WorldDetector() as tracker:
-        for i, path in enumerate(frames):
-            img = cv2.imread(path)
+        for i, img in enumerate(images):
             if img is None:
                 continue
-            t = i / FPS
-            hand = False
-            for obj in tracker.process_frame(img):
-                if obj.label.lower() in HANDS:
-                    hand = True
-                    continue
-                noun, col = english(obj.label, obj.color)
-                key = f"{noun}|{col or ''}"
-                x, y, w, h = obj.bbox
-                seen = tracks.setdefault(key, {"label": noun, "color": col, "seen": []})
-                seen["seen"].append([t, x + w / 2, y + h / 2, list(obj.bbox)])
-            hands += int(hand)
-    json.dump({"hands": hands, "tracks": tracks}, sys.stdout)
+            hands = _add(tracks, hands, i, tracker.process_frame(img))
+    json.dump({"hands": hands, "tracks": tracks, "detector": "yolo"}, sys.stdout)
     return 0
 
 
