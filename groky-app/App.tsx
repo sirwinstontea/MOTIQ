@@ -91,7 +91,14 @@ function Main() {
     (what: string, error: string) => notify({ kind: 'bad', title: `Couldn't ${what}`, body: error }),
     [notify],
   );
-  const voice = useVoice({ onLevel, onAsked: history.add, onCommand, onToolError });
+  const runTypedRef = useRef<((text: string) => void) | null>(null);
+  const voice = useVoice({
+    onLevel,
+    onAsked: history.add,
+    onCommand,
+    onToolError,
+    onTypedWithoutKey: (text) => runTypedRef.current?.(text),
+  });
   // Show Motion recordings become skills: saved to the Skills tab as drafts that still need approving
   const saveRef = useRef<((doc: SkillDoc) => SkillDoc | undefined) | null>(null);
   const runSimRef = useRef<((id: string) => void) | null>(null);
@@ -116,6 +123,7 @@ function Main() {
   const cam = useCamera(voice, onSkill, (id) => runSimRef.current?.(id));
   const skills = useSkills();
   saveVoiceRef.current = skills.saveVoice;
+  runTypedRef.current = skills.runTyped;
   runSimRef.current = (id) => {
     void skills.start(id, 'voice');
   };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { bridgeIsSim, devices, stopDevice, ToolResult } from '../devices';
+import { armSimKnown, bridgeIsSim, devices, stopDevice, ToolResult } from '../devices';
 import {
   approved,
   builtinSkills,
@@ -13,10 +13,10 @@ import {
   touched,
 } from '../skills';
 import { activeArmModel, armLabel, rememberActiveArm } from '../lib/activeArm';
-import { armMissingHint, desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
-import { runPlacePhrase, voiceMayRun, voiceSkillBriefs } from '../lib/simStack';
+import { armMissingHint, desktopBackend, isMotiqDesktop, voiceKeyMissingHint } from '../lib/desktopConfig';
+import { learnedSkillRunsNow, runPlacePhrase, voiceMayRun, voiceSkillBriefs } from '../lib/simStack';
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
-import { skillFromVoice } from '../skills/fromVoice';
+import { skillFromVoice, typedSkill } from '../skills/fromVoice';
 import type { VoiceCommand } from '../skills/fromVoice';
 import { generateSkill } from '../skills/generate';
 import { nameSkill } from '../skills/nameSkill';
@@ -326,6 +326,37 @@ export function useSkills() {
     [find, notify],
   );
 
+  // No voice key: a clear "put X in Y" still becomes a skill and runs in simulation.
+  const runTyped = useCallback(
+    (text: string) => {
+      const drafted = typedSkill(text, activeArmModel());
+      if (!drafted) {
+        notify({
+          kind: 'bad',
+          title: voiceKeyMissingHint(isMotiqDesktop()),
+          body: 'A clear task still runs. Try: put the orange screw in the blue bucket.',
+        });
+        return;
+      }
+      const next = touched({ ...drafted, app: { ...drafted.app, builtin: false } });
+      const dup = save(next);
+      const saved = dup ?? next;
+      if (!dup) {
+        skillsRef.current = [...skillsRef.current.filter((s) => s.skill.id !== saved.skill.id), saved];
+      }
+      if (learnedSkillRunsNow(armSimKnown(), desktopBackend(), devices.arm.url ?? '')) {
+        void start(saved.skill.id, 'tap');
+        return;
+      }
+      notify({
+        kind: 'ok',
+        title: `Saved "${saved.skill.name}"`,
+        body: 'The real arm moves only after you approve it.',
+      });
+    },
+    [notify, save, start],
+  );
+
   // cancel the loop and tell the hardware to halt the current step
   const stop = useCallback(async () => {
     const me = token.current;
@@ -389,6 +420,7 @@ export function useSkills() {
     running: run?.state === 'running',
     save,
     saveVoice,
+    runTyped,
     edit,
     remove,
     approve,

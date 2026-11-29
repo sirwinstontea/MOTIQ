@@ -197,3 +197,11 @@ export function goalToVoiceCommand(text: string): VoiceCommand | null {
   }
   return null;
 }
+
+/** A typed task with no voice key. Null when the sentence is not a clear pick and place. */
+export function typedSkill(text: string, robotModel?: string | null): SkillDoc | null {
+  const cmd = goalToVoiceCommand(text);
+  if (!cmd) return null;
+  const id = `typed_${slug(text).slice(0, 48)}`;
+  return skillFromVoice({ ...cmd, id }, id, robotModel);
+}

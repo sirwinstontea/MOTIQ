@@ -1,7 +1,7 @@
 // Voice tool calls → skill.json (no Expo / network).
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
-import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import env from '../src/lib/config';
@@ -59,6 +59,13 @@ check('non-robot-only command yields null', () => {
     calls: [{ name: 'vision_look', args: {} }],
   };
   assert.equal(skillFromVoice(cmd, 'skill_voice_test_2'), null);
+});
+
+check('a typed task without a voice key becomes a skill', () => {
+  const doc = typedSkill('Put the orange screw in the blue bucket.');
+  assert.ok(doc);
+  assert.deepEqual(doc!.steps.map((s) => s.action), ['DETECT', 'PICK', 'PLACE']);
+  assert.equal(typedSkill('hello there'), null);
 });
 
 check('a put-in sentence becomes a pick and place skill', () => {

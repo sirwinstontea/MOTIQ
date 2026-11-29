@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioStream } from 'expo-audio';
 import { SAMPLE_RATE } from '../lib/config';
+import { desktopHasVoiceKey, isMotiqDesktop } from '../lib/desktopConfig';
+import { hasXai } from '../lib/xai';
 import { level, resample } from '../voice/pcm';
 import { VoiceSession } from '../voice/session';
 import { startWebMic, WebMic } from '../voice/webMic';
@@ -15,7 +17,13 @@ type Options = {
   onCommand?: (cmd: VoiceCommand) => void;
   // a robot action Grok ran failed
   onToolError?: (what: string, error: string) => void;
+  // desktop (or any build) with no voice key: a clear typed task, no Grok session
+  onTypedWithoutKey?: (text: string) => void;
 };
+
+function needsLocalTask(): boolean {
+  return isMotiqDesktop() ? !desktopHasVoiceKey() : !hasXai();
+}
 
 // add or replace by id, keep the last `max`
 function upsert<T extends { id: string }>(list: T[], item: T, max: number, merge = false): T[] {
@@ -26,7 +34,7 @@ function upsert<T extends { id: string }>(list: T[], item: T, max: number, merge
   return next;
 }
 
-export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options = {}) {
+export function useVoice({ onLevel, onAsked, onCommand, onToolError, onTypedWithoutKey }: Options = {}) {
   const [status, setStatus] = useState<Status>('off');
   const [lines, setLines] = useState<Line[]>([]);
   const [traces, setTraces] = useState<Trace[]>([]);
@@ -130,13 +138,18 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
   // typed chat: connects without the mic if no session is running; Grok still answers out loud
   const say = useCallback(
     (text: string) => {
+      if (needsLocalTask()) {
+        onAsked?.(text, 'typed');
+        onTypedWithoutKey?.(text);
+        return;
+      }
       if (session.status === 'off') {
         setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
         session.start();
       }
       session.say(text); // queued until connected
     },
-    [session],
+    [session, onAsked, onTypedWithoutKey],
   );
 
   // the session can drop on its own (network, server); keep the mic in step
@@ -175,7 +188,7 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
     [session],
   );
 
-  return { status, lines, traces, muted, setMuted, mic, start, end, say, ...actions };
+  return { status, lines, traces, muted, setMuted, mic, localOnly: needsLocalTask(), start, end, say, ...actions };
 }
 
 export type Voice = ReturnType<typeof useVoice>;
