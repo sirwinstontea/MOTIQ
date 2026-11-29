@@ -1305,6 +1305,15 @@ class Bridge:
             # SIM=1: the objects are RoboDK's station items, which the real camera can't see; the controller runs
             # with its (labelled) mock detector in this mode, see start_stack.sh
             return None
+        # BACKEND=mock: controller uses MockDetector (labelled demo detections). Camera search is optional.
+        try:
+            if (self._get("/health") or {}).get("backend") == "mock":
+                try:
+                    return self.sync_vision(need=oid)
+                except Refused:
+                    return None
+        except Exception:
+            pass
         try:
             return self.sync_vision(need=oid)
         except Refused as e:

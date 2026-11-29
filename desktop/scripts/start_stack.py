@@ -93,11 +93,20 @@ def main() -> int:
     # never expose them on the LAN from this launcher (camera frames + API key spend).
     vision_url = ""
     if os.environ.get("VISION", "1") != "0" and (CV / "vision").is_dir():
-        spawn(
-            "vision",
-            [py_cv, "-m", "vision.eyes.cli", "run", "--host", "127.0.0.1", "--port", "8000", "--mode", VISION_MODE],
-            CV,
-        )
+        vision_argv = [
+            py_cv, "-m", "vision.eyes.cli", "run",
+            "--host", "127.0.0.1", "--port", "8000", "--mode", VISION_MODE,
+        ]
+        # Mock / synthetic stacks have no RealSense feed; color mock-tracker maps painted blobs
+        # to demo class labels so /state/arm is non-empty for teach and UI previews.
+        if BACKEND == "mock" or VISION_MODE == "synthetic" or os.environ.get("EYES_MOCK") == "1":
+            vision_argv += [
+                "--mock-tracker",
+                "--color-labels",
+                "rosso=vite_arancione,blu=secchio_blu,verde=anello_verde,bianco=tappo_bianco,"
+                "arancione=vite_arancione",
+            ]
+        spawn("vision", vision_argv, CV)
         vision_url = "http://127.0.0.1:8000"
         teach = CV_APP / "teach_server.py"
         if teach.is_file():
@@ -113,10 +122,12 @@ def main() -> int:
     ]
     vision_file = RC / "runs" / "vision_bridge.json"
     vision_file.parent.mkdir(parents=True, exist_ok=True)
-    if vision_url:
-        ctrl_argv += ["--detector", "vision_file", "--vision-file", str(vision_file)]
-    else:
+    # BACKEND=mock: always use the labelled mock detector. Pairing vision_file with synthetic
+    # YOLO (empty detections) makes every pick refuse at ensure_visible.
+    if BACKEND == "mock" or not vision_url:
         ctrl_argv += ["--detector", "mock"]
+    else:
+        ctrl_argv += ["--detector", "vision_file", "--vision-file", str(vision_file)]
     spawn("controller", ctrl_argv, RC)
 
     # wait briefly for controller
@@ -130,6 +141,10 @@ def main() -> int:
     ]
     if vision_url:
         bridge_argv += ["--vision", vision_url]
+    # Optional SIM=1 / --sim for URSim+RoboDK stacks (not the default mock path: --sim
+    # tries to docker-start URSim before every motion).
+    if os.environ.get("SIM") == "1":
+        bridge_argv.append("--sim")
     spawn("bridge", bridge_argv, BRIDGE, env={"BRIDGE_KEY": key})
 
     print(f"[stack] ready  bridge=http://127.0.0.1:{BRIDGE_PORT}  key set  backend={BACKEND}", flush=True)
