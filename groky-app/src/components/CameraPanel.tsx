@@ -5,6 +5,8 @@ import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
 import env from '../lib/config';
 import { Camera, cameras, frameUrl, headersFor, snapshot } from '../lib/cameras';
+import { isMotiqDesktop } from '../lib/desktopConfig';
+import { visibleCameras } from '../lib/simStack';
 import { blobToBase64, FRAME_FPS, grabFrames, Recording, recordWeb, wait } from '../lib/recorder';
 import { Colors, radius, type, useStyles, useTheme } from '../theme';
 import { Button, IconButton, Pill, Segmented } from './ui';
@@ -42,7 +44,8 @@ const CameraPanel = forwardRef<CameraHandle, Props>(function CameraPanel(
 ) {
   const { c } = useTheme();
   const s = useStyles(makeStyles);
-  const [cam, setCam] = useState<Camera>(cameras[0]);
+  const shown = visibleCameras(isMotiqDesktop(), cameras);
+  const [cam, setCam] = useState<Camera>(() => visibleCameras(isMotiqDesktop(), cameras)[0]);
   // Su PC / browser web la webcam è SEMPRE frontale ('front' / 'user'). Su tablet/mobile 'back'.
   const [facing, setFacing] = useState<'back' | 'front'>(Platform.OS === 'web' ? 'front' : 'back');
   const [perm, requestPerm] = useCameraPermissions();
@@ -232,12 +235,12 @@ const CameraPanel = forwardRef<CameraHandle, Props>(function CameraPanel(
         {enabled ? (
           <ScrollView horizontal style={{ flex: 1 }} showsHorizontalScrollIndicator={false}>
             <Segmented
-              options={cameras.map((k) => ({
+              options={shown.map((k) => ({
                 id: k.id,
-                label: k.id === 'vision-arm' && !cameras.some(c => c.id === 'vision-webcam') ? 'PC Webcam (Vision)' : k.label,
+                label: k.id === 'vision-arm' && !shown.some(c => c.id === 'vision-webcam') ? 'PC Webcam (Vision)' : k.label,
               }))}
               value={cam.id}
-              onChange={(id) => setCam(cameras.find((k) => k.id === id) ?? cameras[0])}
+              onChange={(id) => setCam(shown.find((k) => k.id === id) ?? shown[0])}
             />
           </ScrollView>
         ) : (

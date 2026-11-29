@@ -33,6 +33,30 @@ export function showCellCards(desktop: boolean): boolean {
   return !desktop;
 }
 
+/** Toast under a running skill. Mock must not say RoboDK or URSim. */
+export function runPlacePhrase(opts: {
+  steps: number;
+  where: 'sim' | 'real' | 'robot';
+  desktop: boolean;
+  backend: string;
+  bridgeSim: boolean;
+}): string {
+  const n = `${opts.steps} ${opts.steps === 1 ? 'step' : 'steps'}`;
+  if (opts.where === 'robot') return `${n} on the real arm`;
+  if (opts.where === 'sim') return `${n} ${opts.desktop ? 'on this computer' : 'in the simulator'}`;
+  if (opts.bridgeSim) {
+    const place = opts.desktop ? simPlaceName(opts.backend, true) : 'RoboDK';
+    return `${n} in ${place}`;
+  }
+  return `${n} on the real arm`;
+}
+
+/** The desktop camera list has no Tablet source. An empty list keeps the original so the picker still has a choice. */
+export function visibleCameras<T extends { id: string }>(desktop: boolean, list: T[]): T[] {
+  const next = desktop ? list.filter((c) => c.id !== 'tablet') : list;
+  return next.length ? next : list;
+}
+
 export function onDeviceSimHint(desktop: boolean): string {
   return desktop
     ? 'Runs on this computer. The arm does not move.'

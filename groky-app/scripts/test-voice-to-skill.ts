@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { cameraStartsOn, chooserMissingHint, hardwareHint, voiceKeyStatus } from '../src/lib/desktopConfig';
-import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, showCellCards, simPlaceName, simRunLabel, simFromHealth, stackIsSimulation } from '../src/lib/simStack';
+import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, stackIsSimulation, visibleCameras } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { makeSkill, validateSkill } from '../src/skills/index';
@@ -198,6 +198,28 @@ check('a mock run is not labeled RoboDK or a tablet', () => {
   assert.equal(simPlaceName('robodk_sim', false), 'RoboDK');
   assert.equal(/tablet|UR5e/i.test(onDeviceSimHint(true)), false);
   assert.match(onDeviceSimHint(true), /this computer/);
+});
+
+check('a mock run does not say URSim', () => {
+  const mock = runPlacePhrase({ steps: 3, where: 'real', desktop: true, backend: 'mock', bridgeSim: true });
+  assert.equal(mock, '3 steps in Mock');
+  assert.equal(/URSim|RoboDK|tablet/i.test(mock), false);
+  assert.equal(
+    runPlacePhrase({ steps: 3, where: 'real', desktop: true, backend: 'robodk_sim', bridgeSim: true }),
+    '3 steps in RoboDK',
+  );
+  assert.equal(
+    runPlacePhrase({ steps: 1, where: 'robot', desktop: true, backend: 'mock', bridgeSim: true }),
+    '1 step on the real arm',
+  );
+  assert.equal(
+    runPlacePhrase({ steps: 2, where: 'sim', desktop: true, backend: 'mock', bridgeSim: false }),
+    '2 steps on this computer',
+  );
+  const cams = visibleCameras(true, [{ id: 'tablet' }, { id: 'vision-arm' }]);
+  assert.deepEqual(cams.map((c) => c.id), ['vision-arm']);
+  assert.equal(visibleCameras(true, [{ id: 'tablet' }])[0].id, 'tablet');
+  assert.equal(visibleCameras(false, [{ id: 'tablet' }])[0].id, 'tablet');
 });
 
 check('desktop skills hide the cell tools', () => {

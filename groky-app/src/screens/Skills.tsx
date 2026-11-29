@@ -415,7 +415,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
             icon={choosing ? 'close' : 'play'}
             size="sm"
             variant={choosing ? 'ghost' : directSim ? 'primary' : 'secondary'}
-            // SIM=1 demo: one tap runs it on URSim + RoboDK (the bridge starts URSim if needed); otherwise ask where
+            // A simulation bridge runs in one tap. Otherwise ask where.
             onPress={() => (directSim ? start('real') : setChoosing((v) => !v))}
             disabled={busy}
           />

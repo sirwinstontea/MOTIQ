@@ -13,6 +13,8 @@ import {
   touched,
 } from '../skills';
 import { activeArmModel, armLabel, rememberActiveArm } from '../lib/activeArm';
+import { desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
+import { runPlacePhrase } from '../lib/simStack';
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
 import { skillFromVoice } from '../skills/fromVoice';
 import type { VoiceCommand } from '../skills/fromVoice';
@@ -264,7 +266,13 @@ export function useSkills() {
       notify({
         kind: 'info',
         title: `Running "${doc.skill.name}"`,
-        body: `${doc.steps.length} steps ${where === 'robot' ? 'on the REAL arm' : real ? (bridgeIsSim(device) ? 'in RoboDK (URSim, the physical arm does not move)' : 'on the real arm') : 'in the simulator'}`,
+        body: runPlacePhrase({
+          steps: doc.steps.length,
+          where,
+          desktop: isMotiqDesktop(),
+          backend: desktopBackend(),
+          bridgeSim: bridgeIsSim(device),
+        }),
         silent: via === 'voice',
       });
 
