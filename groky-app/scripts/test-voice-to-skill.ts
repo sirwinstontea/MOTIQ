@@ -372,6 +372,25 @@ check('an unclear sentence does not invent a skill', () => {
   assert.equal(goalToVoiceCommand('Move the arm a bit.'), null);
 });
 
+check('a color without a piece name is a guess, and the named piece is not', () => {
+  const guessed = skillFromVoice({
+    id: 'color',
+    text: 'Put the orange object into the blue object.',
+    calls: [{ name: 'arm_pick_and_place', args: { object: 'orange object', destination: 'blue object' } }],
+  }, 'skill_color_guess');
+  assert.ok(guessed);
+  assert.deepEqual(guessed!.steps.map((s) => s.action), ['DETECT', 'PICK', 'PLACE']);
+  assert.equal(guessed!.steps[1].target, 'orange_screw_03');
+  assert.equal(guessed!.steps[2].target, 'blue_bucket_01');
+  assert.match(guessed!.interpretation?.uncertainties?.join(' ') ?? '', /Teach the object/);
+  const named = skillFromVoice({
+    id: 'named',
+    text: 'Put the orange screw into the blue bucket.',
+    calls: [{ name: 'arm_pick_and_place', args: { object: 'orange screw', destination: 'blue bucket' } }],
+  }, 'skill_named_piece');
+  assert.equal((named!.interpretation?.uncertainties ?? []).length, 0);
+});
+
 check('unknown object is kept with uncertainty note', () => {
   const cmd: VoiceCommand = {
     id: 'c3',

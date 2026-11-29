@@ -28,6 +28,9 @@ const WORDS: [RegExp, string][] = [
   [/\b(ring|anello|green|verde)\b/, 'green_ring_02'],
   [/\b(bucket|secchio|cup|blue|blu)\b/, 'blue_bucket_01'],
 ];
+const CONTAINERS: [RegExp, string][] = [
+  [/\b(bucket|secchio|cup|blue|blu)\b/, 'blue_bucket_01'],
+];
 const tmplStep = (action: string) => template.steps.find((s) => s.action === action) as unknown as SkillStep;
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
@@ -58,7 +61,7 @@ type Ctx = { objects: EnvObject[]; uncertain: string[] };
 function resolve(ctx: Ctx, raw: unknown, kind: 'object' | 'dest'): string {
   const q = String(raw ?? '').trim().toLowerCase().replace(/^the\s+/, '');
   const base = kind === 'dest' ? DEST : PICKABLE.find((o) => o.id === TEMPLATE_OBJECT)!;
-  const word = kind === 'object' ? WORDS.find(([re]) => re.test(q))?.[1] : undefined;
+  const word = (kind === 'object' ? WORDS : CONTAINERS).find(([re]) => re.test(q))?.[1];
   const hit =
     known.find((o) => o.id === q || o.name.toLowerCase() === q) ??
     (kind === 'dest' && (!q || /\b(delivery|zone|pad|box|drop)\b/.test(q)) ? DEST : undefined) ??
@@ -67,7 +70,13 @@ function resolve(ctx: Ctx, raw: unknown, kind: 'object' | 'dest'): string {
     if (!ctx.objects.some((x) => x.id === o.id)) ctx.objects.push(clone(o));
     return o.id;
   };
-  if (hit) return use(hit);
+  if (hit) {
+    const namedPiece = /\b(lid|cap|tappo|coperchio|screw|vite|bolt|ring|anello|bucket|secchio|cup)\b/.test(q);
+    if (word && !namedPiece) {
+      ctx.uncertain.push(`"${q}" was saved as the ${hit.name}. Teach the object in Settings if that is the wrong piece.`);
+    }
+    return use(hit);
+  }
   // a thing the cell doesn't know (e.g. a vision track number or another name): keep it, flag it
   const id = `${kind === 'dest' ? 'dest' : 'object'}_${slug(q || 'item')}`;
   if (!ctx.objects.some((x) => x.id === id)) {

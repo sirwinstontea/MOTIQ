@@ -108,7 +108,7 @@ import json
 d = json.load(open("/tmp/motiq-e2e-move.json"))
 assert d.get("ok"), d
 summary = d.get("summary") or ""
-sentence = "Put the orange screw into the blue bucket."
+sentence = "Put the orange object into the blue object."
 if sentence not in summary:
     raise SystemExit("visible move was not learned: " + summary[:300])
 if "did not see a clear move" in summary:

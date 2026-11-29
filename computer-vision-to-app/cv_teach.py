@@ -41,14 +41,8 @@ COLORS = {"rosso": "red", "arancione": "orange", "giallo": "yellow", "verde": "g
 NOUNS = {"tappo": "bucket lid", "anello": "ring", "vite": "screw", "secchio": "bucket"}
 
 MODEL = Path(__file__).resolve().parent.parent / "computer-vision" / "yolov8s-worldv2.pt"
-# Same color names the desktop mock camera uses. Solid demo pieces are not recognized by YOLO-World.
-COLOR_LABELS = {
-    "rosso": "vite_arancione",
-    "arancione": "vite_arancione",
-    "blu": "secchio_blu",
-    "verde": "anello_verde",
-    "bianco": "tappo_bianco",
-}
+# A flat colored block has almost one hue. A photographed object varies, so those frames stay with YOLO-World.
+HUE_STD = 12.0
 # what YOLO-World looks for: the four demo pieces first, then everyday things a person might use instead
 CLASSES = ["orange screw", "blue bucket", "green ring", "white bucket lid", "cup", "bowl", "box", "bottle",
            "pen", "hand"]
@@ -187,7 +181,7 @@ def _hue_name(hue: float, sat: float, val: float) -> str | None:
 
 
 def color_blobs(img) -> list[Seen]:
-    """Colored blocks on a light table. Empty when the frame has none, so a real scene still uses YOLO-World."""
+    """Flat colored blocks only. A varied hue is a real object, so the frame stays with YOLO-World."""
     if img is None or img.size == 0:
         return []
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
@@ -205,13 +199,14 @@ def color_blobs(img) -> list[Seen]:
         x, y, w, h = cv2.boundingRect(cnt)
         roi = hsv[y:y + h, x:x + w]
         sat = cv2.inRange(roi, (0, 40, 40), (180, 255, 255))
-        if cv2.countNonZero(sat) < 20:
+        hues = roi[:, :, 0][sat > 0]
+        if hues.size < 20 or float(hues.std()) > HUE_STD:
             continue
         hue, saturation, value, _ = cv2.mean(roi, sat)
-        label = COLOR_LABELS.get(_hue_name(hue, saturation, value) or "")
-        if not label:
+        name = _hue_name(hue, saturation, value)
+        if not name or name not in COLORS:
             continue
-        found.append(Seen(label, None, 0.9, (x / width, y / height, w / width, h / height)))
+        found.append(Seen("object", COLORS[name], 0.9, (x / width, y / height, w / width, h / height)))
     return found
 
 
