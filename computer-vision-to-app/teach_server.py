@@ -101,11 +101,13 @@ def summarize(vt: VideoTokens) -> str:
                      + (f" ({'; '.join(extra)})" if extra else ""))
     objects = ", ".join(f"{o.color + ' ' if o.color else ''}{o.name}" for o in vt.scene_objects) or "none recognised"
     dur = f"{vt.duration_s:.0f} s " if vt.duration_s else ""
+    goal = (getattr(vt, "goal_hint", None) or "").strip()
     return "\n".join(filter(None, [
         f"A person recorded a {dur}demonstration video of a task for the robot arm.",
         f"Objects in the scene: {objects}.",
         "Actions, in order:\n" + "\n".join(lines) if lines else "No actions were recognised.",
         f'What they said: "{vt.transcript.strip()}"' if vt.transcript.strip() else "",
+        f'Their goal for this demonstration: "{goal}"' if goal else "",
         "Write a skill that makes the robot arm reproduce this task: detect each object first, pick, place at the "
         "same destination, verify, then go home. Keep the same order. The arm's camera is on its head. Map what the "
         f"person handled to the closest of these registered objects: {registered_object_names()}. Putting something in a "

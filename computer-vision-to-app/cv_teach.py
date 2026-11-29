@@ -229,6 +229,19 @@ def analyze(video: Path, grok, goal: Optional[str] = None, log: Log = lambda k, 
         tokens.append(ActionToken(verb="described the task", canonical="unknown", speech=transcript,
                                   objects=[TokenObject(name=t.label, color=t.color, role="other") for t in objs],
                                   t_start=0.0, t_end=round(duration, 2), confidence=0.4))
+    if not tokens and goal:
+        # Spoken/typed goal from the app (Show Motion note or teach_frames.goal) is enough to draft a skill
+        # when the detector sees nothing — common on synthetic cameras and first-run setups.
+        tokens.append(ActionToken(
+            verb="described the task",
+            canonical="unknown",
+            speech=goal,
+            objects=[TokenObject(name=t.label, color=t.color, role="other") for t in objs],
+            t_start=0.0,
+            t_end=round(duration, 2),
+            confidence=0.35,
+            notes="computer vision did not track a clear move; using the user's goal text",
+        ))
     if not tokens:
         if not objs:
             raise RuntimeError("YOLO did not recognise any objects in the video (it looks for: "
@@ -256,6 +269,12 @@ into the blue bucket."). If the report is unsure, say what is most likely. Answe
 def rewrite(grok, report: str, log: Log = lambda k, m: None) -> Optional[str]:
     """Grok (text only, no images) rewrites the YOLO report as a clear task; None if it fails or is too slow."""
     if getattr(grok, "is_mock", False):
+        # Keep a usable task line in mock mode so video→skill still drafts a skill from the goal/report.
+        for line in report.splitlines():
+            if "goal" in line.lower() or line.strip().startswith("The task"):
+                return line.strip()
+        if "put" in report.lower() or "pick" in report.lower():
+            return report.strip().split("\n")[0][:240]
         return None
     box: dict = {}
 
