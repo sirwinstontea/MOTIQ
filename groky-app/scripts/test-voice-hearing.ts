@@ -146,6 +146,26 @@ check('yes in simulation approves sim when choice is open', () => {
   assert.equal(currentPlan()?.target, 'sim');
 });
 
+check('yes not on the real arm rejects real-only plan', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick'], { choice: false, target: 'real' });
+  assert.equal(userSaid('yes, not on the real arm', 'voice'), 'rejected');
+  assert.equal(currentPlan()?.state, 'rejected');
+});
+
+check('ok never on the real arm rejects', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick'], { choice: false, target: 'real' });
+  assert.equal(userSaid('ok never on the real arm', 'typed'), 'rejected');
+});
+
+check('not the screw the ring is a correction not a reject', () => {
+  __resetForTests();
+  propose('pick the screw', ['pick']);
+  assert.equal(userSaid('not the screw, the ring', 'voice'), 'new_request');
+  assert.equal(currentPlan()?.state, 'expired');
+});
+
 if (failed) {
   console.error(`\n${failed} failed`);
   process.exit(1);

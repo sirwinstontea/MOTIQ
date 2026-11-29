@@ -58,10 +58,11 @@ def label(s: str, conf: float = 0.15) -> int:
                 found += 1
         if hands is not None:
             hr = hands.predict(img, conf=0.4, imgsz=640, verbose=False)[0]   # the ONNX hand model is fixed at 640
-            for b, c in zip(hr.boxes.xyxy.tolist(), hr.boxes.cls.tolist()):
-                lab = hr.names[int(c)]
-                if lab in HAND_LABELS:
-                    entry["hands"].append([lab, *_xywhn(b, w, h)])
+            if hr.boxes is not None and len(hr.boxes):
+                for b, c in zip(hr.boxes.xyxy.tolist(), hr.boxes.cls.tolist()):
+                    lab = hr.names[int(c)]
+                    if lab in HAND_LABELS:
+                        entry["hands"].append([lab, *_xywhn(b, w, h)])
         labels[f.name] = entry
         small = cv2.resize(img, (240, int(240 * h / w)))
         if entry["obj"]:

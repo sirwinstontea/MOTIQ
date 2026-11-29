@@ -49,33 +49,47 @@ const light: Colors = {
   scrim: 'rgba(0,0,0,0.45)',
 };
 
-// Desktop (Vite + @fontsource) and Expo both resolve these CSS family names.
-export const fonts = {
-  regular: 'Inter',
-  medium: 'Inter',
-  semibold: 'Inter',
-  bold: 'Inter',
-  mono: 'JetBrains Mono',
-};
+// Web (Vite Electron / Expo web + @fontsource): CSS family + fontWeight.
+// Native Expo: useFonts registers Inter_* / JetBrainsMono_* face names (weight is in the name).
+const WEB = Platform.OS === 'web';
+
+export const fonts = WEB
+  ? {
+      regular: 'Inter',
+      medium: 'Inter',
+      semibold: 'Inter',
+      bold: 'Inter',
+      mono: 'JetBrains Mono',
+    }
+  : {
+      regular: 'Inter_400Regular',
+      medium: 'Inter_500Medium',
+      semibold: 'Inter_600SemiBold',
+      bold: 'Inter_700Bold',
+      mono: 'JetBrainsMono_500Medium',
+    };
+
+const w = (n: '400' | '500' | '600' | '700') => (WEB ? n : undefined);
 
 // type scale from the design system (letterSpacing in px = em * size)
 export const type = {
-  title: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 34, letterSpacing: -0.96 },
-  greeting: { fontFamily: fonts.semibold, fontSize: 26, lineHeight: 31, letterSpacing: -0.52 },
-  h2: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 24, letterSpacing: -0.4 },
-  cardTitle: { fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20, letterSpacing: -0.15 },
-  body: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
-  label: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 16 },
-  caption: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 14 },
+  title: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 34, letterSpacing: -0.96, fontWeight: w('700') },
+  greeting: { fontFamily: fonts.semibold, fontSize: 26, lineHeight: 31, letterSpacing: -0.52, fontWeight: w('600') },
+  h2: { fontFamily: fonts.bold, fontSize: 20, lineHeight: 24, letterSpacing: -0.4, fontWeight: w('700') },
+  cardTitle: { fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20, letterSpacing: -0.15, fontWeight: w('600') },
+  body: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, fontWeight: w('400') },
+  label: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 16, fontWeight: w('600') },
+  caption: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 14, fontWeight: w('500') },
   overline: {
     fontFamily: fonts.semibold,
     fontSize: 10,
     lineHeight: 12,
     letterSpacing: 0.8,
     textTransform: 'uppercase',
+    fontWeight: w('600'),
   },
-  mono: { fontFamily: fonts.mono, fontSize: 11, lineHeight: 14 },
-  stat: { fontFamily: fonts.mono, fontSize: 18, lineHeight: 22, letterSpacing: -0.36 },
+  mono: { fontFamily: fonts.mono, fontSize: 11, lineHeight: 14, fontWeight: w('500') },
+  stat: { fontFamily: fonts.mono, fontSize: 18, lineHeight: 22, letterSpacing: -0.36, fontWeight: w('500') },
 } satisfies Record<string, TextStyle>;
 
 export const radius = { sm: 8, md: 12, lg: 20, xl: 28, pill: 999 };
