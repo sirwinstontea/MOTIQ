@@ -50,15 +50,16 @@ if [[ -z "$BRIDGE_PORT" || -z "$TEACH_PORT" ]]; then
   exit 1
 fi
 
-if [[ -z "$BRIDGE_KEY" ]]; then
-  KEY_FILE="$(find "${RUNDIR}.config" -path '*motiq-config.json' | head -1 || true)"
-  if [[ -n "$KEY_FILE" && -f "$KEY_FILE" ]]; then
-    BRIDGE_KEY="$(python3 - <<'PY' "$KEY_FILE"
+KEY_FILE="$(find "${RUNDIR}.config" -path '*motiq-config.json' | head -1 || true)"
+if [[ -n "$KEY_FILE" && -f "$KEY_FILE" ]]; then
+  DISCOVERED_KEY="$(python3 - <<'PY' "$KEY_FILE"
 import json, sys
 data = json.load(open(sys.argv[1]))
 print(data.get("bridgeKey", ""))
 PY
 )"
+  if [[ -n "$DISCOVERED_KEY" ]]; then
+    BRIDGE_KEY="$DISCOVERED_KEY"
   fi
 fi
 if [[ -z "$BRIDGE_KEY" ]]; then
