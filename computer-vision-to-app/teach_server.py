@@ -85,6 +85,11 @@ def registered_object_names() -> str:
     return ", ".join(names)
 
 
+def camera_missed_move(tokens) -> bool:
+    """True when the camera produced no tracked move, so the skill is coming from speech or the typed goal."""
+    return not any(getattr(t, "canonical", None) == "move" for t in tokens)
+
+
 def summarize(vt: VideoTokens) -> str:
     """Plain-language version of the tokens, the same shape the app's Learn-from-camera summary uses."""
     lines = []
@@ -103,6 +108,7 @@ def summarize(vt: VideoTokens) -> str:
     dur = f"{vt.duration_s:.0f} s " if vt.duration_s else ""
     goal = (getattr(vt, "goal_hint", None) or "").strip()
     return "\n".join(filter(None, [
+        "The camera did not see a clear move. The skill uses what you said." if camera_missed_move(vt.tokens) else "",
         f"A person recorded a {dur}demonstration video of a task for the robot arm.",
         f"Objects in the scene: {objects}.",
         "Actions, in order:\n" + "\n".join(lines) if lines else "No actions were recognised.",

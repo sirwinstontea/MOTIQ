@@ -188,10 +188,11 @@ export function useCamera(
       } finally {
         clearInterval(learnTick);
       }
+      const missed = out.summary.startsWith('The camera did not see a clear move.');
       voice.progress({
         id: learnId,
         kind: 'think',
-        title: `Learned "${out.doc.skill.name}"`,
+        title: missed ? 'Saved a skill from what you said' : `Learned "${out.doc.skill.name}"`,
         detail: out.summary.split('\nWrite a skill')[0],
         ok: true,
         ms: Date.now() - t1,
