@@ -118,8 +118,8 @@ Each layer sits behind a small contract, so the tablet never needs to know which
 
 ```mermaid
 flowchart TB
-    subgraph tablet["Tablet or phone (Expo Go)"]
-        app["groky-app<br/>Motion, cameras, skills, history"]
+    subgraph tablet["Desktop Electron (or optional Expo Go)"]
+        app["groky-app UI<br/>Motion, cameras, skills, history"]
     end
 
     subgraph xai["xAI cloud"]
@@ -244,7 +244,7 @@ Every folder has its own README with a file-level guide.
 
 | Piece | Needs |
 |---|---|
-| Client | A phone or tablet with [Expo Go](https://expo.dev/go). This is the intended client. |
+| Client | Motiq Desktop ([`desktop/`](desktop/README.md)). Optional Expo Go remains for mobile experiments only. |
 | Dev laptop | Node.js 20+ and npm, to run Metro |
 | Robot PC | Python 3.10–3.12 recommended, ffmpeg (optional, `imageio-ffmpeg` is the fallback) |
 | API key | An xAI key for voice. Vision and planning also accept an OpenRouter key. |
@@ -270,68 +270,35 @@ cd desktop && npm install && npm start
 
 ## Install
 
-**Preferred:** the Electron desktop app in [`desktop/`](desktop/README.md) — Discord-style installers (`MotiqSetup.exe`, `.dmg`, AppImage), a ≤3-screen first-run wizard, and a relocatable Python download on first launch. No Expo / Metro for end users.
+Use the Electron desktop app in [`desktop/`](desktop/README.md) — Discord-style installers (`MotiqSetup.exe`, `.dmg`, AppImage), a ≤3-screen first-run wizard, and a relocatable Python download on first launch. No Expo / Metro for end users.
 
 | Way | Who it’s for | Needs |
 |---|---|---|
-| **Desktop installer** (Electron) | End users on Windows / macOS / Linux | Download from [Releases](https://github.com/sirwinstontea/MOTIQ/releases) (or `cd desktop && npm run dist:*`). Unsigned builds may warn on first launch. |
-| **Desktop from a clone** | Developers | Node 22+, local Python venvs for unpackaged runs — see [`desktop/README.md`](desktop/README.md) |
-| **Legacy launcher** (`launcher/` / `installer/`) | Older Inno Setup / wizard path | Deprecated in favour of `desktop/`; kept for reference |
+| **Desktop installer** | End users on Windows / macOS / Linux | Download from [Releases](https://github.com/sirwinstontea/MOTIQ/releases), or build with `cd desktop && npm run dist:win` / `dist:mac` / `dist:linux`. Unsigned builds may warn on first launch. |
+| **Desktop from a clone** | Developers | Node 22+; local Python venvs for unpackaged runs — see [`desktop/README.md`](desktop/README.md) |
 
-The desktop first-run asks for an API key, camera mode, and arm backend (default: RoboDK simulation). Everything else lives in Settings.
-
-### Windows — same experience as downloading from GitHub
-
-Building `MOTIQ-Setup.exe` locally produces the **same installer** you would download from [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Running that `.exe` is the full install experience (copies into `%LOCALAPPDATA%\Programs\MOTIQ`, Start menu + desktop shortcuts, then opens the setup wizard). Until a Release is published, build it yourself:
-
-```powershell
-git clone https://github.com/sirwinstontea/MOTIQ.git
-cd MOTIQ
-# Needs: uv (https://docs.astral.sh/uv/) and Inno Setup 6.3+ (https://jrsoftware.org/isdl.php)
-powershell -ExecutionPolicy Bypass -File installer\build.ps1
-.\installer\dist\MOTIQ-Setup.exe
-```
-
-Or, if a Release already has the artifact: download `MOTIQ-Setup.exe` and run it — no clone, no build tools.
-
-**Without building the `.exe`** (same wizard, but runs from your clone — no Inno install / shortcuts):
-
-```powershell
-git clone https://github.com/sirwinstontea/MOTIQ.git
-cd MOTIQ
-.\MOTIQ.bat
-```
-
-Needs Python 3.10+ on PATH (or `uv`). Extra flags: `MOTIQ.bat --setup`, `MOTIQ.bat --stop`.
-
-### macOS / Linux — no `.exe`; same wizard via the shell launcher
-
-There is no Inno/`MOTIQ-Setup.exe` on macOS or Linux. Clone the repo and run the shell launcher — you get the **same setup wizard and stack**, living in the clone folder (not a system-wide installer):
+First-run asks for an API key, camera mode, and arm backend (default: RoboDK simulation). Everything else lives in Settings. Closing Motiq stops the local stack.
 
 ```bash
 git clone https://github.com/sirwinstontea/MOTIQ.git
-cd MOTIQ
-chmod +x motiq.sh
-./motiq.sh
+cd MOTIQ/desktop
+npm install
+npm run build:web
+npm start                 # Electron + local mock/RoboDK stack
+# installers: npm run dist:linux | dist:win | dist:mac
 ```
-
-Needs Python 3.10+ (or `uv`). Extra flags: `./motiq.sh --setup`, `./motiq.sh --stop`.
 
 ## Quick start
 
-### 1. App only (simulated robots)
+### 1. Desktop app (simulated robots)
 
-This takes a few minutes and needs no robot PC.
+Needs no robot PC. Prefer Mock backend on first run if RoboDK is not installed.
 
 ```bash
 git clone https://github.com/sirwinstontea/MOTIQ.git
-cd MOTIQ/groky-app
-npm install
-cp .env.example .env        # set EXPO_PUBLIC_XAI_API_KEY
-npx expo start              # scan the QR code with Expo Go
+cd MOTIQ/desktop
+npm install && npm run build:web && npm start
 ```
-
-With `EXPO_PUBLIC_ARM_URL` empty, the arm runs in the in-app simulator. An empty `EXPO_PUBLIC_DOG_URL` also leaves the existing dog UI in mock mode; this does not provide a physical CyberDog integration. On venue Wi-Fi, use `npx expo start --tunnel`.
 
 ### 2. Controller demo (no app, no camera)
 

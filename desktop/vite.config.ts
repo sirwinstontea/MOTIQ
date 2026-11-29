@@ -12,8 +12,12 @@ export default defineConfig({
   resolve: {
     // Prefer .web.* so Metro-style platform files win (player.web.ts, etc.)
     extensions: ['.web.tsx', '.web.ts', '.tsx', '.ts', '.web.jsx', '.web.js', '.jsx', '.js', '.json'],
+    // Force a single React copy (groky-app/node_modules/react must not win over desktop/).
+    dedupe: ['react', 'react-dom', 'react-native-web'],
     alias: [
       { find: 'react-native', replacement: 'react-native-web' },
+      { find: /^react$/, replacement: path.join(root, 'node_modules/react') },
+      { find: /^react-dom$/, replacement: path.join(root, 'node_modules/react-dom') },
       { find: '@react-native-async-storage/async-storage', replacement: path.join(shims, 'async-storage.ts') },
       { find: 'expo-haptics', replacement: path.join(shims, 'expo-haptics.ts') },
       { find: 'expo-status-bar', replacement: path.join(shims, 'expo-status-bar.tsx') },

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MOTIQ first-run preview</title>
+    <style>
+      html, body, #root { height: 100%; margin: 0; background: #0b0c0d; }
+      #root { display: flex; flex-direction: column; }
+    </style>
+    <script>
+      // Mock Electron preload so FirstRunDesktop opens without a real shell.
+      window.__MOTIQ_DESKTOP__ = { MOTIQ_DESKTOP: '1' };
+      window.motiqDesktop = {
+        getConfig: async () => ({
+          firstRunComplete: false,
+          backend: 'robodk_sim',
+          visionMode: 'synthetic',
+          robodkHint: 'Install RoboDK separately and leave it running (API port 20500) for robodk_sim.',
+          MOTIQ_DESKTOP: '1',
+        }),
+        saveFirstRun: async (p) => {
+          window.__MOTIQ_SAVE__ = p;
+          return { MOTIQ_DESKTOP: '1', ...p };
+        },
+        getStatus: async () => 'Ready',
+        onStatus: () => () => {},
+      };
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>
