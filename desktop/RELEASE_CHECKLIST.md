@@ -1,0 +1,49 @@
+# MOTIQ Desktop release checklist
+
+This checklist is the release-grade proof gate for the MOTIQ desktop goal.
+It separates what is already proven on the PR branch from what still requires
+Windows/macOS release runners or a clean VM.
+
+## Proven on `cursor/desktop-vision-p2-5773`
+
+- Electron desktop UI builds with Vite (`npm run build:web`)
+- Desktop CI green on the branch
+- First-run wizard is **3 screens**: API key → camera → arm
+- Settings contains **Objects** and **Improve accuracy**
+- Voice → `skill.json` → simulated execution verified
+- Video → `skill.json` → simulated execution verified
+- Relocatable PBS Python downloads and bootstraps runtime packages
+- Optional training pack installs on demand
+- Linux AppImage builds and passes `bash desktop/scripts/smoke-appimage.sh`
+- Fresh packaged Linux first-run defaults to **Mock** until the wizard saves a backend choice
+
+## Release-runner proof still required
+
+### Windows (`windows-latest`)
+- [ ] `MotiqSetup-*.exe` built by `.github/workflows/desktop-release.yml`
+- [ ] `latest.yml` + blockmap uploaded
+- [ ] Installer launches on a clean Windows machine with **no Python / Node / git**
+- [ ] First-run wizard appears on first launch from installer
+- [ ] Choosing **Mock** completes startup without RoboDK installed
+- [ ] Closing MOTIQ stops local child processes
+
+### macOS (`macos-latest`)
+- [ ] `.dmg` built by `.github/workflows/desktop-release.yml`
+- [ ] `latest-mac.yml` + blockmap uploaded
+- [ ] App launches on a clean macOS machine
+- [ ] First-run wizard appears on first launch from DMG install
+
+## Nice-to-have before calling the goal fully complete
+- [ ] Signed Windows/macOS builds (or explicit user sign-off that unsigned is acceptable)
+- [ ] A clean Windows video or screenshots proving first-run from the NSIS installer
+
+## Commands already useful on Linux
+
+```bash
+cd desktop
+npm run build:web
+npm run dist:linux
+bash scripts/smoke-appimage.sh
+bash scripts/e2e-voice-skill.sh
+bash scripts/e2e-video-skill.sh
+```
