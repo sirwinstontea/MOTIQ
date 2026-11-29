@@ -21,7 +21,6 @@ APPIMAGE_EXTRACT_AND_RUN=1 \
 HOME="$RUNDIR" \
 XDG_CONFIG_HOME="${RUNDIR}.config" \
 XDG_CACHE_HOME="${RUNDIR}.cache" \
-XAUTHORITY="${XAUTHORITY:-/home/ubuntu/.Xauthority}" \
 "$APPIMAGE" --no-sandbox >"$LOG" 2>&1 &
 PID=$!
 

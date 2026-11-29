@@ -61,3 +61,8 @@ jobs:
               process.exit(1);
             });
           "
+      - name: Packaged AppImage smoke
+        working-directory: desktop
+        run: |
+          npx electron-builder --linux AppImage --publish never
+          xvfb-run -a bash scripts/smoke-appimage.sh
