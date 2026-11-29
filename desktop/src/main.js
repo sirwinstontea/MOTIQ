@@ -316,7 +316,7 @@ ipcMain.handle('motiq:get-config', () => ({
   backend: configuredBackend(),
   visionMode: store.get('visionMode', 'synthetic'),
   status: statusText,
-  robodkHint: 'Install RoboDK separately and leave it running (API port 20500) for robodk_sim.',
+  robodkHint: 'Leave RoboDK running.',
 }));
 
 ipcMain.handle('motiq:get-status', () => statusText);

@@ -1,6 +1,6 @@
 # MOTIQ Desktop
 
-Installable workstation for Windows, macOS and Linux. Runs the Motiq UI and the local stack (bridge, vision **inference**, teach, controller, robot-chooser) on **your PC**. Default motion backend: **RoboDK simulation**.
+Installable workstation for Windows, macOS and Linux. Runs the Motiq UI and the local stack (bridge, vision **inference**, teach, controller, robot-chooser) on **your PC**. A new install runs **Mock** until you pick RoboDK in the first-run wizard.
 
 Unsigned builds for now (SmartScreen / Gatekeeper may warn).
 
@@ -17,7 +17,7 @@ CV **training** is **not** installed (use Colab notebooks under `computer-vision
 
 | Dependency | Required? | Notes |
 |---|---|---|
-| **RoboDK** | For default sim | Install from [robodk.com](https://robodk.com/); leave GUI running (API `:20500`). Linux: `robot_controller/docs/ROBODK_LINUX_SETUP.md` |
+| **RoboDK** | Optional | Only if you choose RoboDK in the wizard. Leave it running (API `:20500`). Linux: `robot_controller/docs/ROBODK_LINUX_SETUP.md` |
 | **xAI / OpenRouter API key** | For voice / teach LLM | First-run wizard |
 | **Python 3.10–3.12 + venvs** | Dev / unpackaged | `robot_controller/.venv`, `computer-vision/.venv`. Packaged builds download [python-build-standalone](https://github.com/astral-sh/python-build-standalone) on first run and install slim deps from `desktop/requirements-runtime.txt` |
 | **RoboDK `.robot` / library station** | To import “any” arm | Must already be on disk / in RoboDK |

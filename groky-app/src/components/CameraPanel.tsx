@@ -432,7 +432,7 @@ function WebCamera({
       setError(null);
       setReady(false);
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        setError('Webcam non supportata dal browser.');
+        setError('No camera');
         return;
       }
 
@@ -464,11 +464,7 @@ function WebCamera({
           setActiveFacing('front');
         } catch (err: any) {
           if (!cancelled) {
-            setError(
-              err.name === 'NotReadableError'
-                ? 'La fotocamera è attualmente occupata da un altro programma.'
-                : `Impossibile avviare la webcam (${err.name || err.message}).`
-            );
+            setError(String(err?.name || '') === 'NotReadableError' ? 'Camera is in use.' : 'No camera');
           }
           return;
         }
@@ -503,13 +499,15 @@ function WebCamera({
       <View style={s.center}>
         <Ionicons name="videocam-off-outline" size={28} color={c.dim} />
         <Text style={[s.muted, { textAlign: 'center', paddingHorizontal: 20 }]}>{error}</Text>
-        <Button
-          size="sm"
-          variant="secondary"
-          label="Prova Webcam Frontale"
-          onPress={() => onFacingChange?.('front')}
-          style={{ marginTop: 8 }}
-        />
+        {error !== 'No camera' && (
+          <Button
+            size="sm"
+            variant="secondary"
+            label="Try again"
+            onPress={() => onFacingChange?.('front')}
+            style={{ marginTop: 8 }}
+          />
+        )}
       </View>
     );
   }

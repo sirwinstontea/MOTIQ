@@ -13,7 +13,7 @@ export default function FirstRunDesktop() {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>(0);
   const [key, setKey] = useState('');
-  const [backend, setBackend] = useState<'robodk_sim' | 'mock'>('robodk_sim');
+  const [backend, setBackend] = useState<'robodk_sim' | 'mock'>('mock');
   const [visionMode, setVisionMode] = useState('synthetic');
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,9 +45,9 @@ export default function FirstRunDesktop() {
 
   const titles = ['Voice API key', 'Camera', 'Arm'] as const;
   const bodies = [
-    'Paste an xAI API key so Motion can hear you. You can skip and add it later in Settings.',
-    'Synthetic needs no camera. Webcam / RealSense are optional for live preview.',
-    'Simulation is the default. Install RoboDK for the RoboDK backend, or use Mock without it.',
+    'Optional. You can add it later in Settings.',
+    'Synthetic needs no camera.',
+    'Mock runs on this computer. RoboDK is optional.',
   ] as const;
 
   return (
@@ -91,17 +91,16 @@ export default function FirstRunDesktop() {
 
           {step === 2 && (
             <>
-              {!!hint && <Text style={s.hint}>{hint}</Text>}
+              {backend === 'robodk_sim' && !!hint && <Text style={s.hint}>{hint}</Text>}
               <Text style={s.label}>Arm backend</Text>
               <Segmented
                 value={backend}
                 onChange={(v) => setBackend(v as 'robodk_sim' | 'mock')}
                 options={[
-                  { id: 'robodk_sim', label: 'RoboDK sim' },
                   { id: 'mock', label: 'Mock' },
+                  { id: 'robodk_sim', label: 'RoboDK' },
                 ]}
               />
-              <Text style={s.hint}>Unsigned build — OS may warn on first launch. Training notebooks are not installed.</Text>
             </>
           )}
 
