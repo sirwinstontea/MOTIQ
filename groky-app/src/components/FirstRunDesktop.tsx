@@ -6,7 +6,7 @@ import { Button, Segmented } from './ui';
 
 type Step = 0 | 1 | 2;
 
-/** First-run wizard for the Electron desktop shell — at most 3 screens. */
+/** First-run wizard — P5: API key → camera → arm (default simulation). At most 3 screens. */
 export default function FirstRunDesktop() {
   const { c } = useTheme();
   const s = useStyles(makeStyles);
@@ -43,40 +43,22 @@ export default function FirstRunDesktop() {
     setOpen(false);
   };
 
-  const titles = ['Welcome to MOTIQ', 'Voice API key', 'Camera'] as const;
+  const titles = ['Voice API key', 'Camera', 'Arm'] as const;
   const bodies = [
-    'Full control on this PC: local bridge, vision inference, teach, and simulation. Choose how Motiq drives the arm.',
-    'Paste an xAI API key to enable voice. You can skip and add it later in Settings.',
+    'Paste an xAI API key so Motion can hear you. You can skip and add it later in Settings.',
     'Synthetic needs no camera. Webcam / RealSense are optional for live preview.',
+    'Simulation is the default. Install RoboDK for the RoboDK backend, or use Mock without it.',
   ] as const;
 
   return (
     <Modal visible animationType="fade" transparent>
       <View style={s.scrim}>
         <View style={s.card}>
-          <Text style={s.stepLabel}>
-            {step + 1} / 3
-          </Text>
+          <Text style={s.stepLabel}>{step + 1} / 3</Text>
           <Text style={s.title}>{titles[step]}</Text>
           <Text style={s.body}>{bodies[step]}</Text>
 
           {step === 0 && (
-            <>
-              {!!hint && <Text style={s.hint}>{hint}</Text>}
-              <Text style={s.label}>Simulation backend</Text>
-              <Segmented
-                value={backend}
-                onChange={(v) => setBackend(v as 'robodk_sim' | 'mock')}
-                options={[
-                  { id: 'robodk_sim', label: 'RoboDK' },
-                  { id: 'mock', label: 'Mock' },
-                ]}
-              />
-              <Text style={s.hint}>Install RoboDK separately for the default sim. Mock works without it.</Text>
-            </>
-          )}
-
-          {step === 1 && (
             <>
               <Text style={s.label}>xAI API key</Text>
               <TextInput
@@ -92,7 +74,7 @@ export default function FirstRunDesktop() {
             </>
           )}
 
-          {step === 2 && (
+          {step === 1 && (
             <>
               <Text style={s.label}>Camera</Text>
               <Segmented
@@ -102,6 +84,21 @@ export default function FirstRunDesktop() {
                   { id: 'synthetic', label: 'Synthetic' },
                   { id: 'webcam', label: 'Webcam' },
                   { id: 'realsense', label: 'RealSense' },
+                ]}
+              />
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              {!!hint && <Text style={s.hint}>{hint}</Text>}
+              <Text style={s.label}>Arm backend</Text>
+              <Segmented
+                value={backend}
+                onChange={(v) => setBackend(v as 'robodk_sim' | 'mock')}
+                options={[
+                  { id: 'robodk_sim', label: 'RoboDK sim' },
+                  { id: 'mock', label: 'Mock' },
                 ]}
               />
               <Text style={s.hint}>Unsigned build — OS may warn on first launch. Training notebooks are not installed.</Text>

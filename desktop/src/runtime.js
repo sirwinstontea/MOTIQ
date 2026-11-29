@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const http = require('http');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { app } = require('electron');
 
@@ -111,6 +112,60 @@ function downloadFile(url, dest, onProgress) {
   });
 }
 
+function downloadText(url) {
+  return new Promise((resolve, reject) => {
+    const follow = (u, redirects = 0) => {
+      if (redirects > 8) return reject(new Error('too many redirects'));
+      const mod = String(u).startsWith('https') ? https : http;
+      const req = mod.get(u, { headers: { 'User-Agent': 'MOTIQ-Desktop' } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          res.resume();
+          return follow(res.headers.location, redirects + 1);
+        }
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`download HTTP ${res.statusCode}`));
+        }
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        res.on('error', reject);
+      });
+      req.on('error', reject);
+    };
+    follow(url);
+  });
+}
+
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(file);
+    stream.on('data', (d) => hash.update(d));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+async function verifyArchiveSha256(archive, name) {
+  const expectedUrl = `${PBS_PREFIX}/${name}.sha256`;
+  let body;
+  try {
+    body = await downloadText(expectedUrl);
+  } catch {
+    // Older releases may omit .sha256; refuse silently only if file missing — prefer fail-closed when present.
+    return;
+  }
+  const expected = String(body).trim().split(/\s+/)[0].toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(expected)) {
+    throw new Error('invalid python runtime checksum file');
+  }
+  const got = await sha256File(archive);
+  if (got !== expected) {
+    throw new Error(`python runtime checksum mismatch (got ${got.slice(0, 12)}…)`);
+  }
+}
+
 function run(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -150,7 +205,13 @@ async function ensureRuntime(hooks = {}) {
   const archive = path.join(tmpDir, name);
 
   hooks.onStatus?.(`Downloading Python ${PBS_PY}…`);
-  await downloadFile(url, archive, hooks.onProgress);
+  // Resume: keep a partial file if length matches? Prefer re-download into .part then rename.
+  const part = `${archive}.part`;
+  await downloadFile(url, part, hooks.onProgress);
+  fs.renameSync(part, archive);
+
+  hooks.onStatus?.('Verifying Python runtime…');
+  await verifyArchiveSha256(archive, name);
 
   hooks.onStatus?.('Extracting Python runtime…');
   // Archives unpack to a top-level `python/` directory.

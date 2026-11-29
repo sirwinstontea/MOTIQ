@@ -1,8 +1,7 @@
-// Motion approval. Motion (Grok voice or typed chat) may plan tasks and skills, but before the arm moves —
-// simulator or real — it must say what it will do (propose_plan) and get a spoken or typed yes ("yes", "go ahead",
-// "sì", "oui", "はい", …). No separate on-screen Approve card: voice/chat yes/no is enough. Skill files still use
-// Skills-tab approval for real-robot runs. The voice session refuses arm tools and run_skill until then (session.ts).
-// A new request, a "no", a stop, or 5 minutes ends an approval. Grok can't approve its own plan.
+// Motion approval for the REAL arm (and when the user must pick sim vs real). Simulation-only stacks auto-approve
+// in session.ts — vision §5: real requires approval, simulation does not. Spoken/typed yes/no is enough; no
+// on-screen Approve card. Skill files still use Skills-tab approval for real-robot runs. A new request, a "no",
+// a stop, or 5 minutes ends an approval. Grok can't approve its own plan.
 // Phrases cover every language Grok Voice lists as supported (docs.x.ai Speech to Speech), so a short yes/no in
 // the visitor's language still unlocks or cancels the plan after auto language detection.
 // When the PC stack runs SIM=1 and also holds the physical arm, the approval also says WHERE to run it:

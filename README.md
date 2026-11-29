@@ -21,8 +21,8 @@
   <a href="https://github.com/sirwinstontea/MOTIQ/stargazers"><img src="https://img.shields.io/github/stars/sirwinstontea/MOTIQ?style=flat" alt="GitHub stars"></a>
   <a href="https://github.com/sirwinstontea/MOTIQ/commits/main"><img src="https://img.shields.io/github/last-commit/sirwinstontea/MOTIQ" alt="Last commit"></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
-  <img src="https://img.shields.io/badge/Expo_SDK-58-000020?logo=expo&logoColor=white" alt="Expo SDK 58">
-  <img src="https://img.shields.io/badge/React_Native-0.88-61DAFB?logo=react&logoColor=black" alt="React Native 0.88">
+  <img src="https://img.shields.io/badge/Desktop-Electron-47848F?logo=electron&logoColor=white" alt="Electron desktop">
+  <img src="https://img.shields.io/badge/UI-React_Native_Web-61DAFB?logo=react&logoColor=black" alt="React Native Web">
   <img src="https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/Event_robot-UR5e-1F4E79" alt="Event demonstration: Universal Robots UR5e">
   <img src="https://img.shields.io/badge/Sim-RoboDK_%7C_URSim-5B5B5B" alt="RoboDK and URSim">
@@ -270,17 +270,15 @@ cd desktop && npm install && npm start
 
 ## Install
 
-There are three ways in. The **Windows `.exe` installer** (from Releases, or built yourself) and **`MOTIQ.bat` / `./motiq.sh`** open the **same setup wizard**; only the install packaging differs. You can switch between these later.
+**Preferred:** the Electron desktop app in [`desktop/`](desktop/README.md) — Discord-style installers (`MotiqSetup.exe`, `.dmg`, AppImage), a ≤3-screen first-run wizard, and a relocatable Python download on first launch. No Expo / Metro for end users.
 
 | Way | Who it’s for | Needs |
 |---|---|---|
-| **Windows installer** (`.exe`) | End users on Windows | Nothing to run it (no admin). Building it needs [uv](https://docs.astral.sh/uv/) + [Inno Setup 6.3+](https://jrsoftware.org/isdl.php) |
-| **Without the installer** | Windows / macOS / Linux from a clone | Python 3.10+ (or [uv](https://docs.astral.sh/uv/)) to start the wizard |
-| **By hand** | Developers | Python 3.10–3.12, Node.js 20+ — see [Quick start](#quick-start) |
+| **Desktop installer** (Electron) | End users on Windows / macOS / Linux | Download from [Releases](https://github.com/sirwinstontea/MOTIQ/releases) (or `cd desktop && npm run dist:*`). Unsigned builds may warn on first launch. |
+| **Desktop from a clone** | Developers | Node 22+, local Python venvs for unpackaged runs — see [`desktop/README.md`](desktop/README.md) |
+| **Legacy launcher** (`launcher/` / `installer/`) | Older Inno Setup / wizard path | Deprecated in favour of `desktop/`; kept for reference |
 
-The wizard asks one question per screen (robot arm, how it runs, tool, camera, AI key, language, device, speed limit), then installs Python 3.12, the packages and the app, writes config, starts every service and opens MOTIQ. **Just try it** / **I don't know yet** on the first screen skips the questions and opens the app with its built-in simulated arm.
-
-Change any answer later in the launcher's **Settings** (Start menu → *MOTIQ Settings* after an `.exe` install, `MOTIQ.bat --setup` / `./motiq.sh --setup`, or **Settings → Reconfigure MOTIQ** inside the app). See [`launcher/`](launcher) and [`installer/`](installer).
+The desktop first-run asks for an API key, camera mode, and arm backend (default: RoboDK simulation). Everything else lives in Settings.
 
 ### Windows — same experience as downloading from GitHub
 
