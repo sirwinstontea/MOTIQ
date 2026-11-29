@@ -3,13 +3,13 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
-import { armMissingHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
+import { armMissingHint, armOfflineHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import env from '../src/lib/config';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { makeSkill, validateSkill } from '../src/skills/index';
-import { catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
+import { armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
 
 let failed = 0;
 const check = (name: string, fn: () => void) => {
@@ -312,6 +312,17 @@ check('a wrapped camera miss is still a miss', () => {
   const wrapped = 'The task (Grok\'s reading of the YOLO report):\nThe camera did not see a clear move. The skill uses what you said.';
   assert.equal(cameraMissedMove(wrapped), true);
   assert.equal(cameraMissedMove('Put the orange screw into the blue bucket.\nActions, in order:'), false);
+});
+
+check('desktop arm notices do not name the bridge', () => {
+  assert.equal(/bridge/i.test(armMissingHint(true)), false);
+  assert.equal(armOfflineHint(true), 'The arm is not answering.');
+  assert.equal(/bridge/i.test(armOfflineHint(true)), false);
+  assert.equal(catalogNotice(true, "Can't reach the bridge: failed"), 'The arm list is still starting.');
+  assert.equal(armStatusLabel(true, 'Config incomplete'), 'Needs a check');
+  assert.equal(armStatusLabel(true, 'Model missing'), 'Needs a RoboDK file');
+  assert.equal(armStatusLabel(true, 'Ready'), 'Ready');
+  assert.equal(armStatusLabel(false, 'Config incomplete'), 'Config incomplete');
 });
 
 check('desktop import asks for a RoboDK file and hides the shell', () => {

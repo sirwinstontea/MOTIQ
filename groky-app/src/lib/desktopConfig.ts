@@ -106,6 +106,10 @@ export function armMissingHint(desktop: boolean): string {
   return desktop ? 'The arm is still starting.' : 'The arm is not connected.';
 }
 
+export function armOfflineHint(desktop: boolean): string {
+  return desktop ? 'The arm is not answering.' : 'The arm is offline.';
+}
+
 // The desktop app owns the local stack. Returns false in a browser with no Electron shell.
 export async function restartDesktopServices(): Promise<boolean> {
   try {

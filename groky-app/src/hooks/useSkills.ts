@@ -13,7 +13,7 @@ import {
   touched,
 } from '../skills';
 import { activeArmModel, armLabel, rememberActiveArm } from '../lib/activeArm';
-import { desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
+import { armMissingHint, desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { runPlacePhrase, voiceMayRun, voiceSkillBriefs } from '../lib/simStack';
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
 import { skillFromVoice } from '../skills/fromVoice';
@@ -261,7 +261,7 @@ export function useSkills() {
       const device = deviceOf(doc);
       if ((target === 'real' || target === 'robot') && !devices[device].url) {
         token.current = null;
-        return refuse('the real arm is not connected (no arm bridge)', doc.skill.name);
+        return refuse(armMissingHint(isMotiqDesktop()), doc.skill.name);
       }
       const real = target === 'sim' ? false : !!devices[device].url;
       const where: RunTarget = !real ? 'sim' : target === 'robot' ? 'robot' : 'real';

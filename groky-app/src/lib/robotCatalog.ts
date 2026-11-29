@@ -127,15 +127,23 @@ export function importFailureNotice(desktop: boolean, message: string): string {
   if (!desktop) return message;
   if (/20500|RoboDK|connection refused|timed out/i.test(message)) return 'Start RoboDK, then import the arm.';
   if (/not found|no such file/i.test(message)) return 'That file could not be opened.';
-  if (/python |EXPO_PUBLIC|\.venv|robot-chooser|robot_controller|cd /.test(message)) return 'The arm list is still starting.';
+  if (/python |EXPO_PUBLIC|\.venv|robot-chooser|robot_controller|\bbridge\b|cd /i.test(message)) return 'The arm list is still starting.';
   return 'The arm could not be imported.';
 }
 
 /** Desktop notices for catalog errors that would otherwise name a shell command. */
 export function catalogNotice(desktop: boolean, message: string): string {
   if (!desktop) return message;
-  if (/python |EXPO_PUBLIC|\.venv|robot-chooser|robot_controller|cd /.test(message)) return 'The arm list is still starting.';
+  if (/python |EXPO_PUBLIC|\.venv|robot-chooser|robot_controller|\bbridge\b|cd /i.test(message)) return 'The arm list is still starting.';
   return message;
+}
+
+/** Pill text on the arm list. Desktop does not show the catalog's internal status words. */
+export function armStatusLabel(desktop: boolean, status: string): string {
+  if (!desktop) return status;
+  if (status === 'Ready') return 'Ready';
+  if (status === 'Model missing') return 'Needs a RoboDK file';
+  return status === 'Config incomplete' || status === 'Unknown' ? 'Needs a check' : status;
 }
 
 export const suggestArmId = (brand: string, model: string) =>

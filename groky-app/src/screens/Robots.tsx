@@ -9,8 +9,8 @@ import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import env from '../lib/config';
 import { armLabel, armSpeedHint, rememberActiveArm } from '../lib/activeArm';
-import { isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
-import { ARM_ID_RE, CatalogArm, NewArm, catalogNotice, importArmBody, importFailureNotice, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
+import { armMissingHint, isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
+import { ARM_ID_RE, CatalogArm, NewArm, armStatusLabel, catalogNotice, importArmBody, importFailureNotice, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
 
 type ToolLine = Extract<Line, { kind: 'tool' }>;
 
@@ -251,15 +251,15 @@ function ArmCatalog() {
           <View style={{ flexShrink: 1, gap: 2 }}>
             <Text style={s.v} numberOfLines={1}>
               {a.brand} {a.model}
-              <Text style={{ color: c.faint }}>  {a.id}</Text>
+              {!isMotiqDesktop() && <Text style={{ color: c.faint }}>  {a.id}</Text>}
             </Text>
             <Text style={s.k} numberOfLines={1}>
               {a.dof} axes · {a.nominal_reach_m} m · {a.nominal_payload_kg} kg
-              {a.library_file && !a.model_file_available ? ' · .robot file missing' : ''}
+              {a.library_file && !a.model_file_available ? (isMotiqDesktop() ? ' · file missing' : ' · .robot file missing') : ''}
             </Text>
           </View>
           <View style={s.armRight}>
-            <Pill label={a.status} tone={a.status === 'Ready' ? 'ok' : 'accent'} style={{ height: 22 }} />
+            <Pill label={armStatusLabel(isMotiqDesktop(), a.status)} tone={a.status === 'Ready' ? 'ok' : 'accent'} style={{ height: 22 }} />
             {a.active ? (
               <Pill label="active" tone="ok" dot style={{ height: 22 }} />
             ) : (
@@ -458,7 +458,7 @@ function ArmSpeed({ online, busy }: { online: boolean; busy: boolean }) {
     return (
       <View style={s.speedBox}>
         <Text style={s.k}>speed</Text>
-        <Text style={s.speedHint}>connect the arm bridge to adjust (default 10%)</Text>
+        <Text style={s.speedHint}>{armMissingHint(isMotiqDesktop())}</Text>
       </View>
     );
   }

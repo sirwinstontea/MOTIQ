@@ -11,7 +11,7 @@ import { teachReady, visionReady } from '../skills/fromVision';
 import { Button, IconButton, IconChip, Pill } from '../components/ui';
 import { bridgeRealArm, devices } from '../devices';
 import { useDevices } from '../hooks/useDevices';
-import { desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
+import { armMissingHint, armOfflineHint, desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { useFullAccess } from '../lib/fullAccess';
 import { onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel, skillsOnPage } from '../lib/simStack';
 import { confirmAction } from '../lib/confirm';
@@ -327,11 +327,7 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
   // description, where the skill came from (video / camera / voice / Grok), approval, preview, steps and run stats.
   const needsApproval = !!blocked && !realArmProblems(skill).length;
   // why the real arm can't run it right now (null = it can)
-  const realWhyNot = !real
-    ? 'not connected (no arm bridge configured)'
-    : offline
-      ? 'the arm bridge is offline'
-      : blocked;
+  const realWhyNot = !real ? armMissingHint(desktop) : offline ? armOfflineHint(desktop) : blocked;
   const directSim = bridgeSim && !realWhyNot;
   // SIM=1 stack with the physical UR5e attached too: "Real arm" runs it on the physical arm (camera + force moves
   // only, real-robot approval required), next to "Run in RoboDK"
