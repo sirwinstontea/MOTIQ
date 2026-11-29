@@ -30,11 +30,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# First launch downloads the Python runtime, then starts the stack. Poll instead of
-# a fixed sleep so a slow runner is not killed in the last second before "ready".
+# Cold runners download Python, then the stack waits until the bridge is listening.
+# Match the ready line only: "--backend mock" is printed when the controller is spawned,
+# which is earlier than a bridge that can take a skill.
 ready=0
-for _ in $(seq 1 60); do
-  if grep -Eq 'backend=mock|ready  bridge=' "$LOG"; then
+for _ in $(seq 1 180); do
+  if grep -Eq 'ready  bridge=http://127\.0\.0\.1:[0-9]+' "$LOG"; then
     ready=1
     break
   fi
@@ -45,9 +46,9 @@ for _ in $(seq 1 60); do
 done
 
 echo "== packaged startup checks =="
-if [[ "$ready" -ne 1 ]] || ! grep -En 'backend=mock|ready  bridge=' "$LOG"; then
-  echo "AppImage never reported mock backend or a ready bridge" >&2
-  tail -80 "$LOG" >&2 || true
+if [[ "$ready" -ne 1 ]] || ! grep -En 'ready  bridge=http://127\.0\.0\.1:[0-9]+' "$LOG"; then
+  echo "AppImage never reported a ready bridge" >&2
+  grep -E '\[stack\]|Downloading Python|checksum|Error|error:' "$LOG" | tail -40 >&2 || true
   exit 1
 fi
 if grep -Eq "No module named 'openai'" "$LOG"; then

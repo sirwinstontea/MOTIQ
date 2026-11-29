@@ -31,15 +31,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for _ in $(seq 1 60); do
+for _ in $(seq 1 180); do
   grep -Eq 'ready  bridge=http://127\.0\.0\.1:[0-9]+' "$LOG" && break
+  if ! kill -0 "$PID" 2>/dev/null; then
+    break
+  fi
   sleep 1
 done
 
 READY_LINE="$(grep -E 'ready  bridge=http://127\.0\.0\.1:[0-9]+' "$LOG" | tail -1 || true)"
 if [[ -z "$READY_LINE" ]]; then
   echo "AppImage stack never reported ready" >&2
-  tail -50 "$LOG" >&2 || true
+  grep -E '\[stack\]|Downloading Python|checksum|Error|error:' "$LOG" | tail -40 >&2 || true
   exit 1
 fi
 

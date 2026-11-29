@@ -7,7 +7,7 @@ Windows/macOS release runners or a clean VM.
 ## Proven on `cursor/desktop-vision-p2-5773`
 
 - Electron desktop UI builds with Vite (`npm run build:web`)
-- Desktop CI green on the branch
+- Desktop CI must show the packaged ready line and the voice/video step. A log line that only contains `--backend mock` is not ready.
 - First-run wizard is **3 screens**: API key → camera → arm
 - Settings contains **Objects** and **Improve accuracy**
 - Voice → `skill.json` → simulated execution verified
