@@ -126,6 +126,16 @@ def ours_is_listening(child_alive: bool, port_accepts: bool) -> bool:
     return child_alive and port_accepts
 
 
+ROBODK_PORT = 20500
+
+
+def robodk_missing(backend: str, port_accepts: bool) -> str | None:
+    """RoboDK simulation needs the user's RoboDK app. Mock does not."""
+    if backend != "robodk_sim" or port_accepts:
+        return None
+    return "Start RoboDK"
+
+
 def wait_port(name: str, port: int, proc: subprocess.Popen, timeout: float = 45.0) -> bool:
     """True once this process is still alive and 127.0.0.1:port accepts a connection.
     An older server on the same port must not count as ready."""
@@ -204,6 +214,13 @@ def main() -> int:
         for label, port in taken:
             print(f"[stack] {label} port {port} is already in use", flush=True)
         print("[stack] status: Motiq is already running", flush=True)
+        return 1
+
+    # Choosing RoboDK with nothing on 20500 used to start the stack, crash the controller,
+    # and restart twice. Say so before any service starts.
+    if robodk_missing(BACKEND, port_open(ROBODK_PORT)):
+        print(f"[stack] RoboDK is not listening on 127.0.0.1:{ROBODK_PORT}", flush=True)
+        print("[stack] status: Start RoboDK", flush=True)
         return 1
 
     py_rc = pick_python(venv_python(RC))

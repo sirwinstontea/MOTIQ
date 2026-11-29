@@ -12,3 +12,5 @@ Pillow>=10
 opencv-python-headless>=4.8
 imageio-ffmpeg>=0.5
 trimesh>=4
+# API client only (about 140 KB). The RoboDK app itself stays the user's install.
+robodk>=5.9

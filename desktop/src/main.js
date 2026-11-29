@@ -18,7 +18,7 @@ const {
   hasTrainingPack,
   ensureTrainingPack,
 } = require('./runtime');
-const { keepStatusOnUpdaterMiss, shouldRestartStack } = require('./stackPolicy');
+const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack } = require('./stackPolicy');
 
 const store = new Store({ name: 'motiq-config' });
 let mainWindow = null;
@@ -67,7 +67,7 @@ function parseStackStatus(line) {
   if (!m) return;
   const text = m[1].trim();
   if (text === 'Ready') stackRestarts = 0;
-  if (text === 'Motiq is already running') stackHeld = true;
+  if (holdStack(text)) stackHeld = true;
   setStatus(text);
 }
 
@@ -333,7 +333,7 @@ ipcMain.handle('motiq:get-config', () => ({
   backend: configuredBackend(),
   visionMode: store.get('visionMode', 'synthetic'),
   status: statusText,
-  robodkHint: 'Leave RoboDK running.',
+  robodkHint: 'Start RoboDK',
 }));
 
 ipcMain.handle('motiq:get-status', () => statusText);

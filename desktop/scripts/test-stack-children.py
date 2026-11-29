@@ -18,6 +18,9 @@ assert ss.child_exit_action("chooser", 2) == "leave"
 assert ss.ours_is_listening(True, True) is True
 assert ss.ours_is_listening(False, True) is False
 assert ss.ours_is_listening(True, False) is False
+assert ss.robodk_missing("mock", False) is None
+assert ss.robodk_missing("robodk_sim", True) is None
+assert ss.robodk_missing("robodk_sim", False) == "Start RoboDK"
 assert ss.vision_fps("synthetic") == 4.0
 assert ss.vision_fps("webcam") is None
 assert ss.vision_fps("realsense") is None
