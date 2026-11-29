@@ -775,15 +775,15 @@ class Bridge:
         self.active_task: Optional[str] = None
         # Missing ur_jog must not stop the bridge: controller tools still run (NullPhysicalArm).
         self._physical = PhysicalArm.open(sim, sim_arm)
-        # SIM=1 on the UR5e: the physical UR5e as well, for "Run on real arm" (requests with X-Arm-Target: real).
-        # Only camera/force moves (locate, touch, push, small steps): the controller drives the simulation only.
-        real = (PhysicalArm.open(False) if sim and sim_arm == "UR5e" and os.environ.get("REAL_ARM", "1") == "1"
-                else None)
+        # Desktop RoboDK sets REAL_ARM=0 and URSIM=0. The old UR5e shell path still
+        # opens the physical driver and can docker-start URSim when those stay at 1.
+        from sim_mode import open_real_driver, start_ursim
+        real = PhysicalArm.open(False) if open_real_driver(
+            sim, sim_arm, os.environ.get("REAL_ARM", "1")) else None
         self.real_arm = real if isinstance(real, PhysicalArm) else None
-        # SIM=1 on the UR5e: URSim is started / powered on on demand before every motion (see tool())
         self.ursim = (URSimLauncher(os.environ.get("URSIM_CONTAINER", "ursim-ur5e"),
                                     open_ui=os.environ.get("URSIM_OPEN_UI", "1") == "1")
-                      if sim and sim_arm == "UR5e" else None)
+                      if start_ursim(sim, sim_arm, os.environ.get("URSIM", "1")) else None)
         self.directions = load_direction_mapping()
         import threading
         self.search_cancel = threading.Event()   # set by stop: ends an arm-camera search between poses
@@ -1917,9 +1917,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                  "the app sends it as EXPO_PUBLIC_BRIDGE_KEY")
     bridge = Bridge(args.controller, args.vision, args.scene, args.vision_file, args.task_timeout, args.min_conf,
                     sim=args.sim, sim_arm=args.sim_arm)
+    from sim_mode import simulation_label
     log.info("controller=%s vision=%s vision_file=%s arm=%s", bridge.controller, bridge.vision or "-",
-             bridge.vision_file, (("SIMULATION (URSim -> RoboDK)" if args.sim_arm == "UR5e" else f"SIMULATION ({args.sim_arm} in RoboDK)")
-                                     if args.sim else f"physical {bridge.physical.ip}"))
+             bridge.vision_file, simulation_label(args.sim, args.sim_arm, bridge.ursim is not None, bridge.physical.ip))
     twin = DigitalTwinProxy(args.digital_twin, key)
     chooser = RobotChooserProxy(args.robot_chooser)
     uvicorn.run(create_app(bridge, key, twin, chooser), host=args.host, port=args.port, log_level="warning")

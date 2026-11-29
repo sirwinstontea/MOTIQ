@@ -136,6 +136,33 @@ def robodk_missing(backend: str, port_accepts: bool) -> str | None:
     return "Start RoboDK"
 
 
+def selected_model(text: str | None) -> str:
+    """Top-level model from a READY robot-chooser selection. Otherwise the UR5e template."""
+    if not text:
+        return "UR5e"
+    status = model = ""
+    for line in text.splitlines():
+        if line.startswith("status:"):
+            status = line.split(":", 1)[1].strip().strip("'\"")
+        elif line.startswith("model:"):
+            model = line.split(":", 1)[1].strip().strip("'\"")
+    if status != "READY" or not model:
+        return "UR5e"
+    return model
+
+
+def desktop_bridge_sim(backend: str, model: str) -> tuple[list[str], dict[str, str]]:
+    """Bridge args for this desktop backend.
+
+    Mock stays on this computer. RoboDK runs the selected arm and does not
+    docker-start URSim or open the physical driver.
+    """
+    if backend == "mock":
+        return ["--sim", "--sim-arm", "Mock"], {}
+    name = (model or "").strip() or "UR5e"
+    return ["--sim", "--sim-arm", name], {"REAL_ARM": "0", "URSIM": "0"}
+
+
 def wait_port(name: str, port: int, proc: subprocess.Popen, timeout: float = 45.0) -> bool:
     """True once this process is still alive and 127.0.0.1:port accepts a connection.
     An older server on the same port must not count as ready."""
@@ -320,13 +347,11 @@ def main() -> int:
         bridge_argv += ["--vision", vision_url]
     # Desktop always drives simulation (mock / RoboDK). SIM=1 makes pick/place use taught
     # targets instead of searching an empty camera — required for voice→skill on first run.
-    # For mock (no RoboDK/URSim/docker), use a non-UR5e --sim-arm so the bridge does not try
-    # to docker-start URSim; named controller moves still run.
-    bridge_env = {"BRIDGE_KEY": key, "SIM": "1"}
-    if BACKEND == "mock":
-        bridge_argv += ["--sim", "--sim-arm", "Mock"]
-    elif BACKEND == "robodk_sim" or os.environ.get("SIM") == "1":
-        bridge_argv.append("--sim")
+    sel_path = RC / "config" / "selection.yaml"
+    sel_text = sel_path.read_text(encoding="utf-8") if sel_path.is_file() else None
+    extra_argv, extra_env = desktop_bridge_sim(BACKEND, selected_model(sel_text))
+    bridge_argv += extra_argv
+    bridge_env = {"BRIDGE_KEY": key, "SIM": "1", **extra_env}
     bridge = spawn("bridge", bridge_argv, BRIDGE, env=bridge_env)
     if not wait_port("bridge", BRIDGE_PORT, bridge):
         cleanup()

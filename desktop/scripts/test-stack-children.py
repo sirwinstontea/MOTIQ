@@ -21,6 +21,28 @@ assert ss.ours_is_listening(True, False) is False
 assert ss.robodk_missing("mock", False) is None
 assert ss.robodk_missing("robodk_sim", True) is None
 assert ss.robodk_missing("robodk_sim", False) == "Start RoboDK"
+assert ss.selected_model(None) == "UR5e"
+assert ss.selected_model("status: BLOCKED\nmodel: xArm5\n") == "UR5e"
+assert ss.selected_model("model: xArm5\nstatus: READY\n") == "xArm5"
+mock_argv, mock_env = ss.desktop_bridge_sim("mock", "xArm5")
+assert mock_argv == ["--sim", "--sim-arm", "Mock"] and mock_env == {}
+arm_argv, arm_env = ss.desktop_bridge_sim("robodk_sim", "xArm5")
+assert arm_argv == ["--sim", "--sim-arm", "xArm5"]
+assert arm_env == {"REAL_ARM": "0", "URSIM": "0"}
+ur_argv, ur_env = ss.desktop_bridge_sim("robodk_sim", "UR5e")
+assert ur_argv == ["--sim", "--sim-arm", "UR5e"] and ur_env["URSIM"] == "0"
+
+sim_spec = importlib.util.spec_from_file_location("sim_mode", HERE.parent.parent / "bridge" / "sim_mode.py")
+sim_mode = importlib.util.module_from_spec(sim_spec)
+sim_spec.loader.exec_module(sim_mode)
+assert sim_mode.start_ursim(True, "UR5e", "1") is True
+assert sim_mode.start_ursim(True, "UR5e", "0") is False
+assert sim_mode.start_ursim(True, "xArm5", "1") is False
+assert sim_mode.open_real_driver(True, "UR5e", "0") is False
+assert sim_mode.open_real_driver(True, "UR5e", "1") is True
+assert sim_mode.simulation_label(True, "UR5e", False) == "SIMULATION (UR5e in RoboDK)"
+assert sim_mode.simulation_label(True, "xArm5", False) == "SIMULATION (xArm5 in RoboDK)"
+assert "URSim" in sim_mode.simulation_label(True, "UR5e", True)
 assert ss.vision_fps("synthetic") == 4.0
 assert ss.vision_fps("webcam") is None
 assert ss.vision_fps("realsense") is None
