@@ -11,6 +11,7 @@ import ctypes
 import gc
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -157,10 +158,27 @@ class Track:
         return self.seen[0][0]
 
 
+def die_with_parent() -> None:
+    """Linux: this process is signaled when its parent exits, including SIGKILL."""
+    if sys.platform != "linux":
+        return
+    libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    if libc.prctl(1, signal.SIGTERM) != 0:
+        return
+    if os.getppid() == 1:
+        os._exit(0)
+
+
+def _child_kwargs() -> dict:
+    if sys.platform == "win32":
+        return {}
+    return {"preexec_fn": die_with_parent}
+
+
 def read_frames(video: Path, out: Path) -> list[Path]:
     cmd = [fr.ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
            "-vf", f"fps={FPS:g},scale={WIDTH}:-2", str(out / "f_%05d.jpg")]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, **_child_kwargs())
     if r.returncode != 0:
         raise RuntimeError(f"ffmpeg could not read the video: {r.stderr.strip()[-300:]}")
     return sorted(out.glob("f_*.jpg"))
@@ -207,6 +225,7 @@ def detect_tracks(files: list[Path]) -> tuple[dict[str, "Track"], int]:
         timeout=180,
         cwd=str(Path(__file__).parent),
         env=env,
+        **_child_kwargs(),
     )
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "detector failed").strip().splitlines()

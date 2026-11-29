@@ -1,5 +1,6 @@
 """Teach and vision come back after a crash. Controller and bridge stop the stack."""
 import importlib.util
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -94,6 +95,51 @@ seen.add(id(third))
 wait_dead(third)
 assert ss.handle_exited(third) == "leave"
 assert all(id(p) in seen for p in ss.children if ss.child_names.get(id(p)) == "teach")
+
+parent = subprocess.Popen(
+    [sys.executable, "-c", "import subprocess, sys, time\n"
+     "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+     "print(p.pid, flush=True)\n"
+     "time.sleep(60)\n"],
+    stdout=subprocess.PIPE,
+    text=True,
+)
+assert parent.stdout is not None
+grand = int(parent.stdout.readline().strip())
+ss.stop_pid_tree(parent.pid)
+wait_dead(parent)
+deadline = time.time() + 3
+while ss.pid_alive(grand) and time.time() < deadline:
+    time.sleep(0.05)
+assert not ss.pid_alive(grand), "grandchild stayed up after the tree stop"
+assert not ss.pid_alive(parent.pid)
+
+marker = HERE / ".die-with-parent-pid"
+helper = subprocess.Popen(
+    [sys.executable, "-c",
+     "import importlib.util, subprocess, sys, time\n"
+     "from pathlib import Path\n"
+     "spec = importlib.util.spec_from_file_location('start_stack', sys.argv[1])\n"
+     "mod = importlib.util.module_from_spec(spec)\n"
+     "spec.loader.exec_module(mod)\n"
+     "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], preexec_fn=mod.die_with_parent)\n"
+     "Path(sys.argv[2]).write_text(str(child.pid))\n"
+     "time.sleep(60)\n",
+     str(HERE / "start_stack.py"),
+     str(marker)],
+)
+for _ in range(50):
+    if marker.is_file():
+        break
+    time.sleep(0.05)
+child_pid = int(marker.read_text())
+helper.kill()
+helper.wait(timeout=5)
+deadline = time.time() + 3
+while ss.pid_alive(child_pid) and time.time() < deadline:
+    time.sleep(0.05)
+marker.unlink(missing_ok=True)
+assert not ss.pid_alive(child_pid), "child stayed up after its parent was killed"
 
 sleeper = ss.spawn("vision", [sys.executable, "-c", "import time; time.sleep(30)"], HERE)
 assert sleeper.poll() is None

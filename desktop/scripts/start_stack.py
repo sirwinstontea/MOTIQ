@@ -219,6 +219,82 @@ def apply_voice_key_file(env: dict, path: str | None) -> None:
         env.pop("XAI_API_KEY", None)
 
 
+def descendant_pids(pid: int) -> list[int]:
+    """Child processes of pid, then theirs. Empty when /proc is unavailable."""
+    root = Path("/proc")
+    if not root.is_dir():
+        return []
+    kids: list[int] = []
+    for name in os.listdir(root):
+        if not name.isdigit():
+            continue
+        try:
+            text = (root / name / "status").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        ppid = None
+        for line in text.splitlines():
+            if line.startswith("PPid:"):
+                ppid = int(line.split()[1])
+                break
+        if ppid == pid:
+            child = int(name)
+            kids.append(child)
+            kids.extend(descendant_pids(child))
+    return kids
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def die_with_parent() -> None:
+    """Linux: ask to be signaled when the parent exits, including when it is killed."""
+    if sys.platform != "linux":
+        return
+    import ctypes
+
+    libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    if libc.prctl(1, signal.SIGTERM) != 0:
+        return
+    if os.getppid() == 1:
+        os._exit(0)
+
+
+def stop_pid_tree(pid: int) -> None:
+    """Stop a service and anything it started. The leaves go first."""
+    if sys.platform == "win32":
+        subprocess.call(
+            ["taskkill", "/pid", str(pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    order: list[int] = []
+    for item in reversed(descendant_pids(pid) + [pid]):
+        if item not in order:
+            order.append(item)
+    for item in order:
+        try:
+            os.kill(item, signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        if all(not pid_alive(item) for item in order):
+            return
+        time.sleep(0.05)
+    for item in order:
+        try:
+            os.kill(item, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> subprocess.Popen:
     e = os.environ.copy()
     if env:
@@ -237,22 +313,9 @@ def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> sub
 
 def cleanup(*_args):
     print("[stack] status: Stopping Motiq services...", flush=True)
-    for p in children:
-        try:
-            p.terminate()
-        except Exception:
-            pass
-    t0 = time.time()
-    while time.time() - t0 < 5:
-        if all(p.poll() is not None for p in children):
-            break
-        time.sleep(0.2)
-    for p in children:
-        if p.poll() is None:
-            try:
-                p.kill()
-            except Exception:
-                pass
+    for p in list(children):
+        if p.pid:
+            stop_pid_tree(p.pid)
     sys.exit(0)
 
 
