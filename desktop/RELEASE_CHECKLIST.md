@@ -30,8 +30,8 @@ Pull request CI builds `MotiqSetup-*.exe` on `windows-latest` and the disk image
 - [ ] Closing MOTIQ stops local child processes
 
 ### macOS (`macos-latest`)
-- [ ] `.dmg` built by `.github/workflows/desktop-release.yml`
-- [ ] `latest-mac.yml` + blockmap uploaded
+- [x] `.dmg` and zip built by pull request CI (run 46298727006: `MOTIQ-1.0.0-arm64.dmg`, `MOTIQ-1.0.0-arm64-mac.zip`)
+- [x] `latest-mac.yml` + blockmap uploaded
 - [ ] App launches on a clean macOS machine
 - [ ] First-run wizard appears on first launch from DMG install
 
