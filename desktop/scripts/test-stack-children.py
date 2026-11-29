@@ -1,0 +1,51 @@
+"""Teach and vision come back after a crash. Controller and bridge stop the stack."""
+import importlib.util
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("start_stack", HERE / "start_stack.py")
+ss = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ss)
+
+assert ss.child_exit_action("bridge", 0) == "shutdown"
+assert ss.child_exit_action("controller", 1) == "shutdown"
+assert ss.child_exit_action("teach", 0) == "restart"
+assert ss.child_exit_action("teach", 1) == "restart"
+assert ss.child_exit_action("vision", 2) == "leave"
+assert ss.child_exit_action("chooser", 2) == "leave"
+assert ss.restarts_after_exit(2, 1.0) == 2
+assert ss.restarts_after_exit(2, 30.0) == 0
+
+def wait_dead(proc, timeout=5):
+    deadline = time.time() + timeout
+    while proc.poll() is None and time.time() < deadline:
+        time.sleep(0.05)
+    assert proc.poll() is not None, "child stayed up"
+    return proc
+
+first = ss.spawn("teach", [sys.executable, "-c", "import sys; sys.exit(3)"], HERE)
+wait_dead(first)
+seen = {id(first)}
+assert ss.handle_exited(first) == "restart"
+second = next(p for p in ss.children if id(p) not in seen)
+seen.add(id(second))
+wait_dead(second)
+assert ss.handle_exited(second) == "restart"
+third = next(p for p in ss.children if id(p) not in seen)
+seen.add(id(third))
+wait_dead(third)
+assert ss.handle_exited(third) == "leave"
+assert all(id(p) in seen for p in ss.children if ss.child_names.get(id(p)) == "teach")
+
+sleeper = ss.spawn("vision", [sys.executable, "-c", "import time; time.sleep(30)"], HERE)
+assert sleeper.poll() is None
+sleeper.terminate()
+sleeper.wait(timeout=5)
+for child in list(ss.children):
+    if child.poll() is None:
+        child.kill()
+        child.wait(timeout=5)
+
+print("stack children ok")

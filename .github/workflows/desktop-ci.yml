@@ -47,6 +47,7 @@ jobs:
         run: |
           node scripts/test-stack-policy.js
           node scripts/test-secrets.js
+          python3 scripts/test-stack-children.py
           node -e "
             (async () => {
             require('module')._cache[require.resolve('electron')] = {

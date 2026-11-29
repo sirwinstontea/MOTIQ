@@ -54,9 +54,54 @@ def pick_python(*candidates: Path) -> str:
 
 
 children: list[subprocess.Popen] = []
-# Vision/teach are optional for voice→skill on mock; their crash must not kill Motiq.
+# Voice still works if vision or teach dies. Those are restarted in place.
+# Controller and bridge are the motion path: their death stops the stack.
 CRITICAL = {"controller", "bridge"}
+OPTIONAL_RESTARTS = 2
+HEALTHY_CHILD_S = 30.0
 child_names: dict[int, str] = {}
+child_born: dict[int, float] = {}
+restart_counts: dict[str, int] = {}
+spawn_specs: dict[str, tuple] = {}
+
+
+def restarts_after_exit(previous: int, lived_s: float, healthy_after: float = HEALTHY_CHILD_S) -> int:
+    """A child that stayed up long enough gets a fresh restart budget."""
+    if lived_s >= healthy_after:
+        return 0
+    return previous
+
+
+def child_exit_action(name: str, restarts: int) -> str:
+    """shutdown the stack, restart this service, or leave it stopped."""
+    if name in CRITICAL:
+        return "shutdown"
+    if restarts < OPTIONAL_RESTARTS:
+        return "restart"
+    return "leave"
+
+
+def handle_exited(proc: subprocess.Popen) -> str:
+    """Apply the exit policy. Returns the action. Shutdown ends this process."""
+    code = proc.returncode if proc.returncode is not None else proc.poll()
+    name = child_names.get(id(proc), "service")
+    lived = time.time() - child_born.get(id(proc), time.time())
+    restart_counts[name] = restarts_after_exit(restart_counts.get(name, 0), lived)
+    action = child_exit_action(name, restart_counts[name])
+    if proc in children:
+        children.remove(proc)
+    if action == "shutdown":
+        print(f"[stack] critical child {name} exited code={code}; shutting down", flush=True)
+        cleanup()
+    if action == "restart":
+        restart_counts[name] += 1
+        print(f"[stack] {name} exited code={code}; starting it again", flush=True)
+        print(f"[stack] status: {name} stopped. Starting it again...", flush=True)
+        argv, cwd, env = spawn_specs[name]
+        spawn(name, argv, cwd, env)
+        return action
+    print(f"[stack] status: {name} stopped", flush=True)
+    return action
 
 
 def wait_port(name: str, port: int, proc: subprocess.Popen, timeout: float = 45.0) -> bool:
@@ -84,10 +129,12 @@ def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> sub
         e.update(env)
     print(f"[stack] {name}: {' '.join(argv)}", flush=True)
     print(f"[stack] status: Starting {name}...", flush=True)
+    spawn_specs[name] = (list(argv), cwd, env)
     # Stay in this process group so Electron can SIGTERM the whole tree (no start_new_session).
     p = subprocess.Popen(argv, cwd=str(cwd), env=e)
     children.append(p)
     child_names[id(p)] = name
+    child_born[id(p)] = time.time()
     return p
 
 
@@ -238,16 +285,9 @@ def main() -> int:
     print("[stack] status: Ready", flush=True)
     while True:
         for p in list(children):
-            code = p.poll()
-            if code is None:
+            if p.poll() is None:
                 continue
-            name = child_names.get(id(p), "service")
-            if name in CRITICAL:
-                print(f"[stack] critical child {name} exited code={code}; shutting down", flush=True)
-                cleanup()
-            print(f"[stack] optional child {name} exited code={code}; continuing", flush=True)
-            print(f"[stack] status: {name} stopped — core Motiq still running", flush=True)
-            children.remove(p)
+            handle_exited(p)
         time.sleep(0.5)
 
 
