@@ -26,6 +26,10 @@ try:
     assert teach_server.seen_task([seen]) == "Put the red object into the blue object."
     teach_server.user_object_rows = lambda: mug
     assert teach_server.seen_task([seen]) == "Put the Red mug into the blue object."
+    blue_cup = [{"id": "blue_cup", "name": "Blue cup", "role": "pickable"}]
+    both = token("move", [obj("target", "blue", "object"), obj("dest", "blue", "object")])
+    teach_server.user_object_rows = lambda: blue_cup
+    assert teach_server.seen_task([both]) == "Put the Blue cup into the blue object."
 finally:
     teach_server.user_object_rows = original
 assert teach_server.seen_task([token("unknown", [])]) == ""

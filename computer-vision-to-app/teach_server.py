@@ -127,11 +127,12 @@ def user_object_rows() -> list[dict]:
     return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
-def phrase_for(color: str | None, name: str | None, rows: list[dict] | None = None) -> str:
-    """Name a flat color blob after the one saved object of that color.
+def phrase_for(color: str | None, name: str | None, rows: list[dict] | None = None, role: str | None = None) -> str:
+    """Name a flat color blob after the one saved object of that color and role.
 
     A specific name such as "screw" stays as it is. Two saved objects of the same
-    color stay "red object", so the sentence does not guess between them.
+    color stay "red object", so the sentence does not guess between them. A saved
+    pickable does not rename the place the object was put.
     """
     color = (color or "").strip()
     name = (name or "").strip()
@@ -142,6 +143,8 @@ def phrase_for(color: str | None, name: str | None, rows: list[dict] | None = No
         return shown
     found: list[str] = []
     for row in rows if rows is not None else user_object_rows():
+        if role and str(row.get("role") or "pickable") != role:
+            continue
         labels = [row.get("name") or "", row.get("id") or "", *(row.get("aliases") or [])]
         words: list[str] = []
         for label in labels:
@@ -170,8 +173,8 @@ def seen_task(tokens) -> str:
         dest = next((o for o in t.objects if getattr(o, "role", "") == "dest"), None)
         if target is None or dest is None:
             continue
-        obj = phrase_for(getattr(target, "color", None), getattr(target, "name", None))
-        where = phrase_for(getattr(dest, "color", None), getattr(dest, "name", None))
+        obj = phrase_for(getattr(target, "color", None), getattr(target, "name", None), role="pickable")
+        where = f"{dest.color + ' ' if getattr(dest, 'color', None) else ''}{getattr(dest, 'name', '')}".strip()
         if not obj or not where:
             continue
         return f"Put the {obj} into the {where}."

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { isMotiqDesktop } from '../lib/desktopConfig';
+import { isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
 import { robotCatalog, robotCatalogReady, type UserObject } from '../lib/robotCatalog';
 import { rememberTaughtObjects } from '../skills/taught';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
@@ -69,8 +69,12 @@ export default function ObjectsWizard() {
       const saved = r.objects.length ? r.objects : cleaned;
       rememberTaughtObjects(saved);
       setRows(saved);
+      const restarted = await restartDesktopServices();
       setMsg({
-        text: `Saved ${r.objects.length} objects. Open Motiq again to use the new names.`,
+        text:
+          restarted.outcome === 'ready'
+            ? `Saved ${saved.length} objects.`
+            : `Saved ${saved.length} objects. Open Motiq again to use the new names.`,
       });
     } else setMsg({ text: r.message, bad: true });
   };
