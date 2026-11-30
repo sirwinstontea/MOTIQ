@@ -949,12 +949,15 @@ class Chooser:
                 continue
             changed = False
             taken = _grasp_ys(objs, targets)
+            # The controller loads scene.yaml. Another scene file can hold a copy for the next
+            # rebuild, but the skill's grasp has to be the one the running simulation uses.
+            active_scene = path.name == "scene.yaml"
             for o in objects:
                 existing = objs.get(o["id"]) if isinstance(objs.get(o["id"]), dict) else None
                 if existing is not None:
                     labels = list(dict.fromkeys([*(existing.get("class_labels") or []), *o["class_labels"]]))
                     existing["class_labels"] = labels
-                    if existing.get("grasp_target") == f"{o['id']}_grasp":
+                    if active_scene and existing.get("grasp_target") == f"{o['id']}_grasp":
                         o["spot"] = "free"
                         grasp = _pose_xyz(targets.get(existing.get("grasp_target")))
                         if grasp:
@@ -982,10 +985,11 @@ class Chooser:
                 if donor.get("mass_kg") is not None:
                     objs[o["id"]]["mass_kg"] = donor["mass_kg"]
                 taken.append(y)
-                o["spot"] = "free"
-                grasp = _pose_xyz(targets.get(names["grasp"]))
-                if grasp:
-                    o["grasp_m"] = grasp
+                if active_scene:
+                    o["spot"] = "free"
+                    grasp = _pose_xyz(targets.get(names["grasp"]))
+                    if grasp:
+                        o["grasp_m"] = grasp
                 changed = True
             if changed:
                 try:
