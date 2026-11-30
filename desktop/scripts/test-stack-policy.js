@@ -27,4 +27,24 @@ assert.equal(holdStack('Motiq is already running'), true);
 assert.equal(holdStack('Start RoboDK'), true);
 assert.equal(holdStack('Ready'), false);
 assert.equal(holdStack('Services stopped'), false);
+
+function functionBody(src, name) {
+  const at = src.indexOf(`async function ${name}(`);
+  assert.ok(at >= 0, name);
+  const open = src.indexOf('{', at);
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') depth += 1;
+    else if (src[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return src.slice(open, i + 1);
+    }
+  }
+  throw new Error(`unclosed ${name}`);
+}
+
+const started = functionBody(main, 'startStack');
+const tokenAt = started.indexOf('sessionToken = crypto.randomBytes');
+const pushAt = started.indexOf('pushConfigToRenderer');
+assert.ok(tokenAt > 0 && pushAt > tokenAt, 'the window must hear the new ports and session');
 console.log('stack policy ok');

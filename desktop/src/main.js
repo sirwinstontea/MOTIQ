@@ -211,6 +211,8 @@ async function startStack() {
     }
     setStatus('Motiq stopped');
   });
+  // Ports and the session are new. The window must hear them or it keeps calling the old stack.
+  await pushConfigToRenderer();
 }
 
 function stopStack() {
