@@ -127,5 +127,29 @@ const steps = doc.steps.map((s) => s.action).join(",");
 if (steps !== "DETECT,PICK,PLACE") throw new Error(steps);
 console.log("seen skill", doc.skill.name, steps);
 '
+if curl -sf -H "X-Bridge-Key: $KEY" "$BRIDGE/health" >/dev/null 2>&1; then
+  echo "== run the seen skill in simulation =="
+  SEEN="$SEEN" BRIDGE="$BRIDGE" KEY="$KEY" npx --yes tsx -e '
+import { goalToVoiceCommand, skillFromVoice } from "./src/skills/fromVoice.ts";
+import { runSkill } from "./src/skills/runner.ts";
+(globalThis as { window?: unknown }).window = {
+  __MOTIQ_DESKTOP__: {
+    MOTIQ_DESKTOP: "1",
+    MOTIQ_BACKEND: "mock",
+    EXPO_PUBLIC_ARM_URL: process.env.BRIDGE,
+    EXPO_PUBLIC_BRIDGE_KEY: process.env.KEY,
+  },
+};
+async function main() {
+  const cmd = goalToVoiceCommand(process.env.SEEN || "");
+  const doc = cmd && skillFromVoice(cmd, "skill_e2e_seen_run");
+  if (!doc) throw new Error("null skill");
+  const out = await runSkill(doc, { cancelled: false }, { progress() {}, result() {} }, "real");
+  if (!out.ok) throw new Error(out.error || "seen skill did not run");
+  console.log("seen skill ran", out.state);
+}
+main();
+'
+fi
 
 echo "E2E video→skill path OK"

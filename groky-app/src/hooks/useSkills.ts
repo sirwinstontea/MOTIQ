@@ -17,6 +17,7 @@ import { armMissingHint, desktopBackend, isMotiqDesktop, voiceKeyMissingHint } f
 import { learnedSkillRunsNow, runPlacePhrase, voiceMayRun, voiceSkillBriefs } from '../lib/simStack';
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
 import { skillFromVoice, typedSkill } from '../skills/fromVoice';
+import { rememberSkill } from '../skills/remember';
 import type { VoiceCommand } from '../skills/fromVoice';
 import { generateSkill } from '../skills/generate';
 import { nameSkill } from '../skills/nameSkill';
@@ -155,6 +156,7 @@ export function useSkills() {
         return dup;
       }
       const next = touched({ ...doc, app: { ...doc.app, builtin: false } });
+      skillsRef.current = rememberSkill(skillsRef.current, next);
       setCustom((prev) =>
         prev.some((s) => s.skill.id === doc.skill.id)
           ? prev.map((s) => (s.skill.id === doc.skill.id ? next : s))

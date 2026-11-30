@@ -6,6 +6,7 @@ import { isLearned } from '../src/skills/store';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import env from '../src/lib/config';
+import { rememberSkill } from '../src/skills/remember';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
@@ -389,6 +390,19 @@ check('a color without a piece name is a guess, and the named piece is not', () 
     calls: [{ name: 'arm_pick_and_place', args: { object: 'orange screw', destination: 'blue bucket' } }],
   }, 'skill_named_piece');
   assert.equal((named!.interpretation?.uncertainties ?? []).length, 0);
+});
+
+check('a video skill can run before the screen refreshes', () => {
+  const doc = {
+    skill: { id: 'skill_seen_run', name: 'Put the orange object into the blue object', description: 'from the camera' },
+    app: { builtin: false },
+  };
+  assert.equal(voiceMayRun(true, [], doc.skill.id), false);
+  const list = rememberSkill([], doc);
+  assert.equal(voiceMayRun(true, list, doc.skill.id), true);
+  const updated = rememberSkill(list, { ...doc, skill: { ...doc.skill, name: 'Updated' } });
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].skill.name, 'Updated');
 });
 
 check('unknown object is kept with uncertainty note', () => {
