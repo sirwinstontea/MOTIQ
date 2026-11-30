@@ -49,6 +49,21 @@ assert cv_detect_once._moved({
     "object|blue": {"seen": early.seen},
     "object|red": {"seen": late.seen},
 }) is False
+from vision.planner.schemas import ActionToken, TokenObject, VideoTokens
+teach_server.user_object_rows = lambda: [{"id": "red_mug", "name": "Red mug", "role": "pickable"}]
+try:
+    summary = teach_server.summarize(VideoTokens(
+        duration_s=3,
+        tokens=[ActionToken(verb="pick and place onto", canonical="move", objects=[
+            TokenObject(name="object", color="red", role="target"),
+            TokenObject(name="object", color="blue", role="dest"),
+        ])],
+    ))
+finally:
+    teach_server.user_object_rows = original
+assert summary.startswith("Put the Red mug into the blue object.")
+assert "closest of these" not in summary
+assert "keeps that name" in summary
 assert teach_server.seen_task([token("unknown", [])]) == ""
 assert teach_server.camera_missed_move([move]) is False
 assert teach_server.camera_missed_move([token("unknown", [])]) is True

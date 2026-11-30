@@ -12,7 +12,8 @@ import { rememberTaughtObjects } from '../src/skills/taught';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
-import { armOpts, makeSkill, newSkill, physicalBlock, validateSkill } from '../src/skills/index';
+import { armOpts, makeSkill, newSkill, physicalBlock, realArmProblems, validateSkill } from '../src/skills/index';
+import { generateSkill } from '../src/skills/generate';
 import { worldFromEnv } from '../src/robot/arm';
 import { resetArm, runArm, setWorld } from '../src/robot/runtime';
 import { armCanBeSelected, armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
@@ -564,6 +565,23 @@ check('a video skill can run before the screen refreshes', () => {
   assert.equal(updated[0].skill.name, 'Updated');
 });
 
+check('a taught object can be approved for the real arm', () => {
+  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable' }]);
+  try {
+    const doc = skillFromVoice({
+      id: 'real-mug',
+      text: 'Put the red mug into the blue bucket.',
+      calls: [{ name: 'arm_pick_and_place', args: { object: 'red mug', destination: 'blue bucket' } }],
+    }, 'skill_real_mug');
+    assert.equal(realArmProblems(doc!).length, 0);
+    const blocked = physicalBlock(doc!, true, false, false) ?? '';
+    assert.match(blocked, /Approve/);
+    assert.equal(/only pick/i.test(blocked), false);
+  } finally {
+    rememberTaughtObjects([]);
+  }
+});
+
 check('unknown object is kept with uncertainty note', () => {
   const cmd: VoiceCommand = {
     id: 'c3',
@@ -647,7 +665,33 @@ async function selectedArmReachesTheBridge() {
   assert.deepEqual(calls, ['move_above', 'move_up']);
 }
 
-selectedArmReachesTheBridge()
+async function clearSentenceSkipsTheModel() {
+  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable', spot: 'free', grasp_m: [-0.62, 0.32, 0.0575] }]);
+  (globalThis as { window?: unknown }).window = {
+    __MOTIQ_DESKTOP__: { MOTIQ_DESKTOP: '1', EXPO_PUBLIC_XAI_PROXY: 'http://127.0.0.1:9' },
+  };
+  const prev = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    throw new Error('the model was called');
+  }) as typeof fetch;
+  try {
+    const out = await generateSkill('Put the red object into the blue object.');
+    assert.equal(calls, 0);
+    assert.equal(out.doc.steps[1].target, 'red_mug');
+    await assert.rejects(() => generateSkill('Wave at the table.'), /model was called|xAI|key/i);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = prev;
+    rememberTaughtObjects([]);
+    delete (globalThis as { window?: unknown }).window;
+  }
+  console.log('ok  a clear sentence keeps the saved object when a model is configured');
+}
+
+clearSentenceSkipsTheModel()
+  .then(() => selectedArmReachesTheBridge())
   .then(() => {
     if (failed) {
       console.error(`\n${failed} failed`);
@@ -657,6 +701,6 @@ selectedArmReachesTheBridge()
     console.log('\nall voice→skill checks passed');
   })
   .catch((e) => {
-    console.error('FAIL a selected arm sends a sketch refusal to the bridge\n ', e?.message ?? e);
+    console.error('FAIL async voice check\n ', e?.message ?? e);
     process.exit(1);
   });

@@ -207,9 +207,9 @@ def summarize(vt: VideoTokens) -> str:
         f'What they said: "{vt.transcript.strip()}"' if vt.transcript.strip() else "",
         f'Their goal for this demonstration: "{goal}"' if goal else "",
         "Write a skill that makes the robot arm reproduce this task: detect each object first, pick, place at the "
-        "same destination, verify, then go home. Keep the same order. The arm's camera is on its head. Map what the "
-        f"person handled to the closest of these registered objects: {registered_object_names()}. Putting something in a "
-        "cup/bucket/container means into the matching container; putting it to one side or on a pad means the "
+        "same destination, verify, then go home. Keep the same order. The arm's camera is on its head. "
+        f"It knows these objects: {registered_object_names()}. A sentence that already names one of them keeps that name. "
+        "Putting something in a cup, bucket, or container means into the matching container; putting it to one side or on a pad means the "
         "delivery zone.",
     ]))
 

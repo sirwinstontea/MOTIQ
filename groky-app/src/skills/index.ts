@@ -125,13 +125,15 @@ export const pushSimSequence = (target: string): PrimitiveCall[] => [
 export function realArmProblems(doc: SkillDoc): string[] {
   if (deviceOf(doc) !== 'arm') return [];
   const out: string[] = [];
+  const picks = new Set([...CELL_OBJECTS, ...taughtPickIds()]);
+  const places = new Set([...CELL_DESTINATIONS, ...taughtPlaceIds()]);
   doc.steps.forEach((s, i) => {
     if (isLookStep(s)) return;
-    if (s.action === 'PICK' && s.target && !CELL_OBJECTS.includes(s.target))
-      return void out.push(`Step ${i + 1}: the real arm can only pick ${CELL_OBJECTS.join(', ')} (not "${s.target}").`);
-    if (s.action === 'PLACE' && s.target && !CELL_DESTINATIONS.includes(s.target))
+    if (s.action === 'PICK' && s.target && !picks.has(s.target))
+      return void out.push(`Step ${i + 1}: the real arm can only pick ${[...picks].join(', ')} (not "${s.target}").`);
+    if (s.action === 'PLACE' && s.target && !places.has(s.target))
       return void out.push(
-        `Step ${i + 1}: the real arm can place at ${CELL_DESTINATIONS.join(', ')} (not "${s.target}").`,
+        `Step ${i + 1}: the real arm can place at ${[...places].join(', ')} (not "${s.target}").`,
       );
     if ((s.action === 'PICK' || s.action === 'PLACE') && s.target) return;
     if (s.action === 'PUSH')
