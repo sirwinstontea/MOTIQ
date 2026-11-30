@@ -2,7 +2,7 @@
 //
 // Every arm primitive goes through runArm(): checked and predicted by applyArm(), then simulated or sent to the
 // bridge. The prediction is committed afterwards, overridden by whatever pose the bridge reports.
-import { activeArmModel, isTemplateArm, sketchRefusal } from '../lib/activeArm';
+import { activeArmModel, sketchDefersToBridge } from '../lib/activeArm';
 import env from '../lib/config';
 import template from '../skills/templates/pick_place_ur5e.json';
 import type { EnvObject } from '../skills/schema';
@@ -58,8 +58,9 @@ export async function runArm(
   if (typeof params.target === 'string') params = { ...params, target: resolveObject(params.target) ?? params.target };
   const out = applyArm(id, params, state, world, opts);
   if (!out.ok) {
-    // The sketch is the UR5e. A different selected arm is checked by the controller and RoboDK.
-    if (send && !isTemplateArm(activeArmModel()) && sketchRefusal(out.error ?? '')) {
+    // The sketch is the UR5e. The skill's arm, or the selected one, is checked by RoboDK.
+    const model = opts.model ?? activeArmModel();
+    if (send && sketchDefersToBridge(model, out.error, true)) {
       const res = await send(id.toLowerCase(), params);
       if (!res.ok) return res;
       state = syncFromBridge(state, res);

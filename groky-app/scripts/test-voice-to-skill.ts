@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { isLearned } from '../src/skills/store';
-import { armLabel, armSpeedHint, isTemplateArm, rememberActiveArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
+import { armLabel, armSpeedHint, isTemplateArm, rememberActiveArm, sketchDefersToBridge, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
@@ -11,7 +11,8 @@ import { rememberSkill } from '../src/skills/remember';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
-import { makeSkill, newSkill, physicalBlock, validateSkill } from '../src/skills/index';
+import { armOpts, makeSkill, newSkill, physicalBlock, validateSkill } from '../src/skills/index';
+import { runArm } from '../src/robot/runtime';
 import { armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
 
 let failed = 0;
@@ -192,6 +193,11 @@ check('another arm is not refused by the UR5e sketch', () => {
   assert.ok(other.warnings.some((w) => w.includes('RoboDK')));
   const ur = dryRun(makeSkill({ ...base, id: 'far-ur', robotModel: 'Universal Robots UR5e' }));
   assert.ok(ur.error);
+  const far = 'MOVE_TO_POSE: (2.0000, 0.0000, 0.3000) is out of reach';
+  assert.equal(sketchDefersToBridge('UFACTORY xArm5', far, true), true);
+  assert.equal(sketchDefersToBridge('Universal Robots UR5e', far, true), false);
+  assert.equal(sketchDefersToBridge('UFACTORY xArm5', far, false), false);
+  assert.equal(armOpts(makeSkill({ ...base, robotModel: 'UFACTORY xArm5' })).model, 'UFACTORY xArm5');
 });
 
 check('synthetic desktop leaves the camera off', () => {
@@ -456,8 +462,53 @@ check('unknown object is kept with uncertainty note', () => {
   assert.ok((doc!.interpretation?.uncertainties?.length ?? 0) > 0);
 });
 
-if (failed) {
-  console.error(`\n${failed} failed`);
-  process.exit(1);
+async function selectedArmReachesTheBridge() {
+  const step = {
+    id: 'step_001',
+    action: 'VISIT' as const,
+    primitive_sequence: [{ primitive: 'MOVE_TO_POSE', parameters: { x: 2, y: 0, z: 0.3 } }],
+  };
+  const base = {
+    id: 'bridge-far',
+    name: 'Reach past the sketch',
+    description: 'Move far',
+    device: 'arm' as const,
+    icon: 'flash-outline' as const,
+    steps: [step],
+  };
+  const calls: string[] = [];
+  const other = await runArm(
+    'MOVE_TO_POSE',
+    { x: 2, y: 0, z: 0.3 },
+    async (tool) => {
+      calls.push(tool);
+      return { ok: true };
+    },
+    armOpts(makeSkill({ ...base, robotModel: 'UFACTORY xArm5' })),
+  );
+  assert.equal(other.ok, true, other.error);
+  assert.deepEqual(calls, ['move_to_pose']);
+  const ur = await runArm(
+    'MOVE_TO_POSE',
+    { x: 2, y: 0, z: 0.3 },
+    async () => {
+      throw new Error('the UR5e sketch should refuse before the bridge');
+    },
+    armOpts(makeSkill({ ...base, id: 'bridge-ur', robotModel: 'Universal Robots UR5e' })),
+  );
+  assert.equal(ur.ok, false);
 }
-console.log('\nall voice→skill checks passed');
+
+selectedArmReachesTheBridge()
+  .then(() => {
+    if (failed) {
+      console.error(`\n${failed} failed`);
+      process.exit(1);
+    }
+    console.log('ok  a selected arm sends a sketch refusal to the bridge');
+    console.log('\nall voice→skill checks passed');
+  })
+  .catch((e) => {
+    console.error('FAIL a selected arm sends a sketch refusal to the bridge\n ', e?.message ?? e);
+    process.exit(1);
+  });

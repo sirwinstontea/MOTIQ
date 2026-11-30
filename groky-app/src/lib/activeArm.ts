@@ -42,3 +42,8 @@ export function isTemplateArm(model: string | null | undefined): boolean {
 export function sketchRefusal(error: string): boolean {
   return /out of reach|singularity|outside its range|below the|can't reach|table limit/i.test(error);
 }
+
+/** The UR5e sketch refused a move. Another arm, with the bridge up, lets RoboDK decide. */
+export function sketchDefersToBridge(model: string | null | undefined, error: string | undefined, bridge: boolean): boolean {
+  return bridge && !isTemplateArm(model) && sketchRefusal(error ?? '');
+}

@@ -60,6 +60,7 @@ export function armOpts(doc: SkillDoc): ArmOpts {
     openBeforeDescend: c.open_gripper_before_descending !== false,
     enforceLimits:
       c.respect_operational_limits !== false && doc.safety?.reject_moves_outside_operational_limits !== false,
+    model: doc.robot?.model,
   };
 }
 
