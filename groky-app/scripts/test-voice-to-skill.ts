@@ -816,7 +816,40 @@ async function clearSentenceSkipsTheModel() {
   console.log('ok  a clear sentence keeps the saved object when a model is configured');
 }
 
-catalogLoadsBeforeTheDraft()
+async function unknownColorAsksToBeTaught() {
+  rememberTaughtObjects([]);
+  (globalThis as { window?: unknown }).window = {
+    __MOTIQ_DESKTOP__: {
+      MOTIQ_DESKTOP: '1',
+      MOTIQ_BACKEND: 'mock',
+      EXPO_PUBLIC_ARM_URL: 'http://127.0.0.1:9',
+      EXPO_PUBLIC_BRIDGE_KEY: 'test',
+    },
+  };
+  const prev = globalThis.fetch;
+  globalThis.fetch = (async (url: unknown) => {
+    if (String(url).endsWith('/robots/objects')) {
+      return { ok: true, json: async () => ({ ok: true, objects: [] }) };
+    }
+    throw new Error('unexpected ' + String(url));
+  }) as typeof fetch;
+  try {
+    const out = await generateSkill('Put the red object into the blue object.');
+    assert.equal(out.doc.steps.find((s) => s.action === 'PICK')?.target, 'object_red_object');
+    assert.match(out.problems.join('\n'), /Teach the red object in Settings/);
+    assert.equal(/real arm/i.test(out.problems.join('\n')), false);
+    const known = await generateSkill('Put the orange screw in the blue bucket.');
+    assert.deepEqual(known.problems, []);
+  } finally {
+    globalThis.fetch = prev;
+    rememberTaughtObjects([]);
+    delete (globalThis as { window?: unknown }).window;
+  }
+  console.log('ok  an unknown red object asks to be taught');
+}
+
+unknownColorAsksToBeTaught()
+  .then(() => catalogLoadsBeforeTheDraft())
   .then(() => clearSentenceSkipsTheModel())
   .then(() => selectedArmReachesTheBridge())
   .then(() => {

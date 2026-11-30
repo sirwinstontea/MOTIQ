@@ -1,7 +1,10 @@
 // Prompt -> skill draft with Grok. Grok only writes what changes per task (name, objects, steps, ...);
 // makeSkill() fills every default (safety, constraints, robot profile, review). The draft is never saved or
 // approved here: it opens in the editor for the user to check, preview and save.
+import { armSimKnown } from '../devices/bridge';
 import env from '../lib/config';
+import { desktopBackend } from '../lib/desktopConfig';
+import { stackIsSimulation } from '../lib/simStack';
 import { hasXai, xaiFetch } from '../lib/xai';
 import { profiles } from '../robot/profiles';
 import { dryRun } from './dryrun';
@@ -9,7 +12,10 @@ import {
   deviceOf,
   makeSkill,
   newSkillId,
+  objectName,
   realArmConnected,
+  untaughtObjectMessage,
+  untaughtTarget,
   CELL_DESTINATIONS,
   CELL_OBJECTS,
   PUSHABLE_OBJECTS,
@@ -399,7 +405,12 @@ function problems(doc: SkillDoc): string[] {
   if (v.errors.length) return v.errors;
   const run = dryRun(doc);
   if (run.error) return [`Dry run fails: ${run.error}`];
-  return realArmConnected() ? realArmProblems(doc) : [];
+  // An unknown piece has to be taught before simulation or a real arm can run it.
+  // Real-arm limits apply when the connected bridge is a real arm.
+  const missing = untaughtTarget(doc);
+  if (missing) return [untaughtObjectMessage(objectName(doc, missing))];
+  if (realArmConnected() && !stackIsSimulation(armSimKnown(), desktopBackend())) return realArmProblems(doc);
+  return [];
 }
 
 export type Generated = { doc: SkillDoc; problems: string[]; repaired: boolean };

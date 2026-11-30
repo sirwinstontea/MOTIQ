@@ -191,7 +191,7 @@ export function physicalArmProblems(doc: SkillDoc): string[] {
 
 // ---------- safety gates ----------
 
-function objectName(doc: SkillDoc, id: string): string {
+export function objectName(doc: SkillDoc, id: string): string {
   const named = doc.environment?.objects?.find((o) => o.id === id)?.name?.trim();
   return named || id.replace(/^object_/, '').replace(/_/g, ' ');
 }
