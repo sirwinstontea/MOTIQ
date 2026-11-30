@@ -93,6 +93,10 @@ assert "--fps" in synthetic and "4.0" in synthetic
 assert "--mock-tracker" in synthetic
 webcam = ss.desktop_vision_flags("webcam", "robodk_sim")
 assert webcam == ["--idle"]
+assert ss.controller_detector_args("mock", "http://127.0.0.1:8000", "vision.json") == ["--detector", "mock"]
+assert ss.controller_detector_args("robodk_sim", "http://127.0.0.1:8000", "vision.json") == ["--detector", "mock"]
+assert ss.controller_detector_args("physical", "http://127.0.0.1:8000", "vision.json") == [
+    "--detector", "vision_file", "--vision-file", "vision.json"]
 assert ss.restarts_after_exit(2, 1.0) == 2
 assert ss.restarts_after_exit(2, 30.0) == 0
 

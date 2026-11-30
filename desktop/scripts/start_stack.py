@@ -99,6 +99,18 @@ def desktop_vision_flags(mode: str, backend: str) -> list[str]:
     return flags
 
 
+def controller_detector_args(backend: str, vision_url: str, vision_file: str) -> list[str]:
+    """A simulation picks the taught spot without a camera detection.
+
+    RoboDK station items are not something the webcam can see. Requiring the vision
+    file there rejects a saved object before the arm moves. A real arm still waits
+    for a detection.
+    """
+    if backend in ("mock", "robodk_sim") or not vision_url:
+        return ["--detector", "mock"]
+    return ["--detector", "vision_file", "--vision-file", vision_file]
+
+
 # Words the status bar shows. The process name stays in the log line above it.
 STATUS_LABEL = {
     "vision": "the camera",
@@ -469,12 +481,9 @@ def main() -> int:
     ]
     vision_file = RC / "runs" / "vision_bridge.json"
     vision_file.parent.mkdir(parents=True, exist_ok=True)
-    # Mock backend always uses the mock detector so voice→skill runs without waiting for
-    # YOLO weights / empty synthetic frames. Live vision still serves the Cameras tab.
-    if BACKEND == "mock" or not vision_url:
-        ctrl_argv += ["--detector", "mock"]
-    else:
-        ctrl_argv += ["--detector", "vision_file", "--vision-file", str(vision_file)]
+    # Simulation picks a taught object even when the camera cannot see it.
+    # Live vision still serves the Cameras tab. A real arm waits for a detection.
+    ctrl_argv += controller_detector_args(BACKEND, vision_url, str(vision_file))
     controller = spawn("controller", ctrl_argv, RC)
     if not wait_port("controller", CTRL_PORT, controller):
         cleanup()
