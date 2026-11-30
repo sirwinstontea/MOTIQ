@@ -116,6 +116,46 @@ def registered_object_names() -> str:
     return ", ".join(names)
 
 
+def user_object_rows() -> list[dict]:
+    """Objects the user named in Settings. Empty when that file is missing."""
+    path = CV / "data" / "user_objects.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return []
+    rows = data.get("objects") if isinstance(data, dict) else None
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def phrase_for(color: str | None, name: str | None, rows: list[dict] | None = None) -> str:
+    """Name a flat color blob after the one saved object of that color.
+
+    A specific name such as "screw" stays as it is. Two saved objects of the same
+    color stay "red object", so the sentence does not guess between them.
+    """
+    color = (color or "").strip()
+    name = (name or "").strip()
+    shown = f"{color + ' ' if color else ''}{name}".strip()
+    if name.lower() not in {"", "object", "thing"}:
+        return shown
+    if not color:
+        return shown
+    found: list[str] = []
+    for row in rows if rows is not None else user_object_rows():
+        labels = [row.get("name") or "", row.get("id") or "", *(row.get("aliases") or [])]
+        words: list[str] = []
+        for label in labels:
+            words.extend(str(label).lower().replace("_", " ").split())
+        if color.lower() not in words:
+            continue
+        title = str(row.get("name") or "").strip()
+        if title and title not in found:
+            found.append(title)
+    if len(found) == 1:
+        return found[0]
+    return shown
+
+
 def camera_missed_move(tokens) -> bool:
     """True when the camera produced no tracked move, so the skill is coming from speech or the typed goal."""
     return not any(getattr(t, "canonical", None) == "move" for t in tokens)
@@ -130,8 +170,8 @@ def seen_task(tokens) -> str:
         dest = next((o for o in t.objects if getattr(o, "role", "") == "dest"), None)
         if target is None or dest is None:
             continue
-        obj = f"{target.color + ' ' if target.color else ''}{target.name}".strip()
-        where = f"{dest.color + ' ' if dest.color else ''}{dest.name}".strip()
+        obj = phrase_for(getattr(target, "color", None), getattr(target, "name", None))
+        where = phrase_for(getattr(dest, "color", None), getattr(dest, "name", None))
         if not obj or not where:
             continue
         return f"Put the {obj} into the {where}."

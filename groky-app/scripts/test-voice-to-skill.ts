@@ -451,6 +451,13 @@ check('a color without a piece name is a guess, and the named piece is not', () 
     }, 'skill_taught_mug');
     assert.equal(taught!.steps[1].target, 'red_mug');
     assert.equal(taught!.steps[2].target, 'blue_bucket_01');
+    const fromCamera = skillFromVoice({
+      id: 'camera-mug',
+      text: 'Put the Red mug into the blue object.',
+      calls: [{ name: 'arm_pick_and_place', args: { object: 'Red mug', destination: 'blue object' } }],
+    }, 'skill_camera_mug');
+    assert.equal(fromCamera!.steps[1].target, 'red_mug');
+    assert.equal(fromCamera!.steps[2].target, 'blue_bucket_01');
     assert.equal(physicalBlock(taught!, true, true, false), null);
   } finally {
     rememberTaughtObjects([]);
