@@ -1,6 +1,13 @@
 /** Objects the user named in Settings. The cell's demo pieces stay available without this list. */
 
-export type TaughtObject = { id: string; name: string; aliases?: string[]; role?: string; spot?: string };
+export type TaughtObject = {
+  id: string;
+  name: string;
+  aliases?: string[];
+  role?: string;
+  spot?: string;
+  grasp_m?: number[];
+};
 
 let taught: TaughtObject[] = [];
 

@@ -78,6 +78,13 @@ function resolve(ctx: Ctx, raw: unknown, kind: 'object' | 'dest'): string {
     const o = clone(base);
     o.id = custom.id;
     o.name = custom.name;
+    const grasp = custom.grasp_m;
+    if (kind === 'object' && grasp && grasp.length >= 3 && grasp.slice(0, 3).every((n) => Number.isFinite(n))) {
+      o.initial_state = {
+        ...(o.initial_state ?? {}),
+        location: { x: grasp[0], y: grasp[1], z: grasp[2] },
+      };
+    }
     if (kind === 'object' && custom.spot === 'free') {
       ctx.uncertain.push(`${custom.name} is at a free spot in the cell. It is not a measured position.`);
     }

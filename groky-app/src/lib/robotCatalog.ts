@@ -97,6 +97,7 @@ export type UserObject = {
   role?: string;
   class_labels?: string[];
   spot?: string;
+  grasp_m?: number[];
 };
 
 export const robotCatalog = {

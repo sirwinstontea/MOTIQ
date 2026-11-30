@@ -264,6 +264,16 @@ def _pydantic_msg(e: ValidationError) -> str:
     return "; ".join(f"{'.'.join(str(x) for x in err['loc']) or 'value'}: {err['msg']}" for err in e.errors())
 
 
+def _pose_xyz(target) -> list[float] | None:
+    pose = target.get("pose_m_rad") if isinstance(target, dict) else None
+    if not isinstance(pose, (list, tuple)) or len(pose) < 3:
+        return None
+    try:
+        return [round(float(pose[0]), 5), round(float(pose[1]), 5), round(float(pose[2]), 5)]
+    except (TypeError, ValueError):
+        return None
+
+
 def _pose_y(target) -> float | None:
     pose = target.get("pose_m_rad") if isinstance(target, dict) else None
     if not isinstance(pose, (list, tuple)) or len(pose) < 2:
@@ -946,6 +956,9 @@ class Chooser:
                     existing["class_labels"] = labels
                     if existing.get("grasp_target") == f"{o['id']}_grasp":
                         o["spot"] = "free"
+                        grasp = _pose_xyz(targets.get(existing.get("grasp_target")))
+                        if grasp:
+                            o["grasp_m"] = grasp
                     changed = True
                     continue
                 if o["role"] != "pickable":
@@ -970,6 +983,9 @@ class Chooser:
                     objs[o["id"]]["mass_kg"] = donor["mass_kg"]
                 taken.append(y)
                 o["spot"] = "free"
+                grasp = _pose_xyz(targets.get(names["grasp"]))
+                if grasp:
+                    o["grasp_m"] = grasp
                 changed = True
             if changed:
                 try:
@@ -1093,6 +1109,10 @@ class Chooser:
         saved = [row for row in rows if isinstance(row, dict) and row.get("id") and row.get("name")]
         if saved:
             self._merge_object_labels_into_scenes(saved)
+            try:
+                path.write_text(json.dumps({"objects": saved}, indent=2) + "\n", encoding="utf-8")
+            except OSError:
+                pass
 
 
 # --------------------------------------------------------------------------------------------------

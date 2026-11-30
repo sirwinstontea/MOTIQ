@@ -68,6 +68,7 @@ def test_register_creates_a_scene_when_the_controller_has_none(ch, repo):
     assert -0.38 <= mug_y <= 0.38
     saved = json.loads(ch.objects_path().read_text(encoding="utf-8"))
     assert saved["objects"][0]["spot"] == "free"
+    assert saved["objects"][0]["grasp_m"][1] == mug_y
     SceneConfig.model_validate(data)
     example_after = example.read_text(encoding="utf-8")
     ch.apply()
