@@ -3,7 +3,7 @@
 // did. It lands in the Skills tab as a draft: tapping it runs it (simulated until an operator approves it for the
 // real robot, like every other skill).
 import { activeArmModel } from '../lib/activeArm';
-import { matchTaught } from './taught';
+import { matchTaught, matchTaughtColor } from './taught';
 import type { Icon } from './index';
 import { deviceOf, makeSkill, normalizeSkill, validateSkill } from './index';
 import template from './templates/pick_place_ur5e.json';
@@ -64,7 +64,7 @@ function resolve(ctx: Ctx, raw: unknown, kind: 'object' | 'dest'): string {
   const q = String(raw ?? '').trim().toLowerCase().replace(/^the\s+/, '');
   const base = kind === 'dest' ? DEST : PICKABLE.find((o) => o.id === TEMPLATE_OBJECT)!;
   const word = (kind === 'object' ? WORDS : CONTAINERS).find(([re]) => re.test(q))?.[1];
-  const custom = matchTaught(q, kind);
+  const custom = matchTaught(q, kind) ?? matchTaughtColor(q, kind);
   const exact = known.find((o) => o.id === q || o.name.toLowerCase() === q);
   const hit =
     exact ??

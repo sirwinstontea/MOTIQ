@@ -467,6 +467,59 @@ check('a color without a piece name is a guess, and the named piece is not', () 
   }
 });
 
+check('a color names the one saved object of that color', () => {
+  rememberTaughtObjects([
+    { id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable', spot: 'free', grasp_m: [-0.62, 0.32, 0.0575] },
+    { id: 'orange_mug', name: 'Orange mug', aliases: ['mug'], role: 'pickable', spot: 'free', grasp_m: [-0.62, 0.16, 0.0575] },
+  ]);
+  try {
+    const red = skillFromVoice({
+      id: 'color-red',
+      text: 'Put the red object into the blue object.',
+      calls: [{ name: 'arm_pick_and_place', args: { object: 'red object', destination: 'blue object' } }],
+    }, 'skill_color_red');
+    assert.equal(red!.steps[1].target, 'red_mug');
+    assert.equal(red!.steps[2].target, 'blue_bucket_01');
+    assert.equal(worldFromEnv(red!.environment.objects).red_mug.location.y, 0.32);
+    const note = (red!.interpretation?.uncertainties ?? []).join(' ');
+    assert.match(note, /free spot/);
+    assert.equal(/orange screw/i.test(note), false);
+    const orange = skillFromVoice({
+      id: 'color-orange',
+      text: 'Put the orange object into the blue bucket.',
+      calls: [{ name: 'arm_pick_and_place', args: { object: 'orange object', destination: 'blue bucket' } }],
+    }, 'skill_color_orange');
+    assert.equal(orange!.steps[1].target, 'orange_mug');
+    assert.equal(/orange_screw|Teach the object/i.test((orange!.interpretation?.uncertainties ?? []).join(' ')), false);
+    rememberTaughtObjects([
+      { id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable' },
+      { id: 'red_cup', name: 'Red cup', aliases: [], role: 'pickable' },
+    ]);
+    const both = skillFromVoice({
+      id: 'two-red',
+      text: 'Put the red object into the blue bucket.',
+      calls: [{ name: 'arm_pick_and_place', args: { object: 'red object', destination: 'blue bucket' } }],
+    }, 'skill_two_red');
+    assert.equal(both!.steps[1].target, 'object_red_object');
+    const cube = skillFromVoice({
+      id: 'cube',
+      text: 'Pick up the red cube.',
+      calls: [{ name: 'arm_pick', args: { object: 'red cube' } }],
+    }, 'skill_red_cube_kept');
+    assert.equal(cube!.steps[1].target, 'object_red_cube');
+    rememberTaughtObjects([{ id: 'blue_cup', name: 'Blue cup', role: 'pickable' }]);
+    const place = skillFromVoice({
+      id: 'blue-place',
+      text: 'Put the orange screw into the blue object.',
+      calls: [{ name: 'arm_pick_and_place', args: { object: 'orange screw', destination: 'blue object' } }],
+    }, 'skill_blue_place');
+    assert.equal(place!.steps[1].target, 'orange_screw_03');
+    assert.equal(place!.steps[2].target, 'blue_bucket_01');
+  } finally {
+    rememberTaughtObjects([]);
+  }
+});
+
 check('a tap on a real arm still needs approval when full access is on', () => {
   const doc = typedSkill('Put the orange screw in the blue bucket.');
   assert.ok(doc);

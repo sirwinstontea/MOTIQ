@@ -27,6 +27,10 @@ export function taughtPlaceIds(): string[] {
   return taught.filter((o) => o.role === 'container').map((o) => o.id);
 }
 
+function labelWords(label: string): string[] {
+  return label.toLowerCase().replace(/_/g, ' ').split(/\s+/).filter(Boolean);
+}
+
 /** Longest saved name or alias contained in the phrase. A container is only a destination. */
 export function matchTaught(query: string, kind: 'object' | 'dest'): TaughtObject | undefined {
   const q = query.toLowerCase().trim();
@@ -43,4 +47,25 @@ export function matchTaught(query: string, kind: 'object' | 'dest'): TaughtObjec
     }
   }
   return best?.obj;
+}
+
+const GENERIC_NOUN = new Set(['object', 'thing', 'item']);
+
+/**
+ * "red object" is the one saved pickable whose name or alias contains that color.
+ * Two of that color stay unmatched, and a place name is left for the cell's containers.
+ */
+export function matchTaughtColor(query: string, kind: 'object' | 'dest'): TaughtObject | undefined {
+  if (kind !== 'object') return undefined;
+  const parts = labelWords(query);
+  if (parts.length !== 2 || !GENERIC_NOUN.has(parts[1]) || parts[0].length < 3) return undefined;
+  const color = parts[0];
+  const found: TaughtObject[] = [];
+  for (const obj of taught) {
+    if (obj.role === 'container') continue;
+    const words = [obj.name, obj.id, ...(obj.aliases ?? [])].flatMap((label) => labelWords(String(label ?? '')));
+    if (!words.includes(color) || found.some((row) => row.id === obj.id)) continue;
+    found.push(obj);
+  }
+  return found.length === 1 ? found[0] : undefined;
 }
