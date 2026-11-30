@@ -97,6 +97,7 @@ assert ss.controller_detector_args("mock", "http://127.0.0.1:8000", "vision.json
 assert ss.controller_detector_args("robodk_sim", "http://127.0.0.1:8000", "vision.json") == ["--detector", "mock"]
 assert ss.controller_detector_args("physical", "http://127.0.0.1:8000", "vision.json") == [
     "--detector", "vision_file", "--vision-file", "vision.json"]
+subprocess.check_call(["bash", str(HERE.parent.parent / "bridge" / "test_detector_for.sh")])
 assert ss.restarts_after_exit(2, 1.0) == 2
 assert ss.restarts_after_exit(2, 30.0) == 0
 

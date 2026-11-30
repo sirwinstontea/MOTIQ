@@ -337,7 +337,7 @@ python computer-vision-to-app\run.py all --mode synthetic
 
 # 2. Controller
 cd robot_controller
-.venv\Scripts\python -m robot_control.cli serve --backend mock --detector vision_file --vision-file runs\vision_bridge.json
+.venv\Scripts\python -m robot_control.cli serve --backend mock --detector mock
 
 # 3. Bridge
 $env:BRIDGE_KEY = "pick-a-long-secret"
@@ -370,7 +370,7 @@ See [`robot_controller`](robot_controller) for URSim sync and the live dashboard
 
 ### After a stop or a fault
 
-The controller latches `CANCELLED` and `FAULT`, and refuses new tasks until an operator resets it **on the robot PC**. The bridge never forwards this call, so the voice agent cannot clear a fault.
+A simulation clears a latched fault on the next skill. A real arm stays latched until an operator resets it **on the robot PC**. The bridge never forwards this call, so a voice command cannot clear a fault on the real arm.
 
 ```bash
 curl -X POST localhost:8765/operator/reset -H 'content-type: application/json' -d '{"operator":"your-name"}'
