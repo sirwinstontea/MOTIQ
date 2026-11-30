@@ -19,6 +19,9 @@ import {
   worldFromEnv,
 } from './arm';
 
+// The bridge refuses these. Sending them would say they are missing on the real arm.
+const BRIDGE_CANNOT_RUN = new Set(['rotate_roll', 'rotate_pitch', 'move_joints', 'move_to_pose', 'close_gripper']);
+
 let state: ArmState = initialArm();
 let world: World = worldFromEnv(template.environment.objects as EnvObject[]);
 let looker: Looker | null = null;
@@ -61,6 +64,13 @@ export async function runArm(
     // The sketch is the UR5e. The skill's arm, or the selected one, is checked by RoboDK.
     const model = opts.model ?? activeArmModel();
     if (send && sketchDefersToBridge(model, out.error, true)) {
+      if (BRIDGE_CANNOT_RUN.has(id.toLowerCase())) {
+        return {
+          ok: false,
+          error: "The on-screen sketch can't check this arm. RoboDK runs this move.",
+          refused: true,
+        };
+      }
       const res = await send(id.toLowerCase(), params);
       if (!res.ok) return res;
       state = syncFromBridge(state, res);

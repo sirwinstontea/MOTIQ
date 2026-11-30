@@ -12,7 +12,7 @@ import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase,
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { armOpts, makeSkill, newSkill, physicalBlock, validateSkill } from '../src/skills/index';
-import { runArm } from '../src/robot/runtime';
+import { resetArm, runArm } from '../src/robot/runtime';
 import { armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
 
 let failed = 0;
@@ -477,26 +477,39 @@ async function selectedArmReachesTheBridge() {
     steps: [step],
   };
   const calls: string[] = [];
-  const other = await runArm(
+  const pose = await runArm(
     'MOVE_TO_POSE',
     { x: 2, y: 0, z: 0.3 },
+    async () => {
+      throw new Error('move_to_pose is not a bridge tool');
+    },
+    armOpts(makeSkill({ ...base, robotModel: 'UFACTORY xArm5' })),
+  );
+  assert.equal(pose.ok, false);
+  assert.match(pose.error ?? '', /RoboDK/);
+  resetArm();
+  const joint = await runArm(
+    'MOVE_JOINT',
+    { joint: 'shoulder_pan_joint', target_deg: 400 },
     async (tool) => {
       calls.push(tool);
       return { ok: true };
     },
-    armOpts(makeSkill({ ...base, robotModel: 'UFACTORY xArm5' })),
+    armOpts(makeSkill({ ...base, id: 'bridge-joint', robotModel: 'UFACTORY xArm5' })),
   );
-  assert.equal(other.ok, true, other.error);
-  assert.deepEqual(calls, ['move_to_pose']);
+  assert.equal(joint.ok, true, joint.error);
+  assert.deepEqual(calls, ['move_joint']);
+  resetArm();
   const ur = await runArm(
-    'MOVE_TO_POSE',
-    { x: 2, y: 0, z: 0.3 },
+    'MOVE_JOINT',
+    { joint: 'shoulder_pan_joint', target_deg: 400 },
     async () => {
       throw new Error('the UR5e sketch should refuse before the bridge');
     },
     armOpts(makeSkill({ ...base, id: 'bridge-ur', robotModel: 'Universal Robots UR5e' })),
   );
   assert.equal(ur.ok, false);
+  assert.equal((ur.error ?? '').includes('RoboDK'), false);
 }
 
 selectedArmReachesTheBridge()
