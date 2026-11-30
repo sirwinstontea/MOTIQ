@@ -5,12 +5,13 @@ import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobot
 import { isLearned } from '../src/skills/store';
 import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
+import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
 import { rememberSkill } from '../src/skills/remember';
-import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
+import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
-import { makeSkill, validateSkill } from '../src/skills/index';
+import { makeSkill, physicalBlock, validateSkill } from '../src/skills/index';
 import { armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
 
 let failed = 0;
@@ -390,6 +391,23 @@ check('a color without a piece name is a guess, and the named piece is not', () 
     calls: [{ name: 'arm_pick_and_place', args: { object: 'orange screw', destination: 'blue bucket' } }],
   }, 'skill_named_piece');
   assert.equal((named!.interpretation?.uncertainties ?? []).length, 0);
+});
+
+check('a mock simulation runs a new skill without approval', () => {
+  const doc = typedSkill('Put the orange screw in the blue bucket.');
+  assert.ok(doc);
+  assert.equal(doc!.safety?.physical_execution_allowed, false);
+  const prev = fullAccess();
+  setFullAccess(false);
+  try {
+    assert.equal(physicalBlock(doc!, true, simulationSkipsApproval(true, 'mock', true)), null);
+    assert.equal(physicalBlock(doc!, true, simulationSkipsApproval(true, 'robodk_sim', false)), null);
+    assert.equal(physicalBlock(doc!, true, simulationSkipsApproval(false, '', true)), null);
+    assert.match(physicalBlock(doc!, true, simulationSkipsApproval(true, '', false)) ?? '', /Approve/);
+    assert.match(physicalBlock(doc!, true, simulationSkipsApproval(false, '', false)) ?? '', /Approve/);
+  } finally {
+    setFullAccess(prev);
+  }
 });
 
 check('a video skill can run before the screen refreshes', () => {

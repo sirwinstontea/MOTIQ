@@ -10,6 +10,12 @@ export function stackIsSimulation(known: SimKnowledge, backend: string): boolean
   return backend === 'mock' || backend === 'robodk_sim';
 }
 
+/** A simulation stack runs without an approval. A real arm still needs one. */
+export function simulationSkipsApproval(desktop: boolean, backend: string, bridgeSim: boolean): boolean {
+  if (bridgeSim) return true;
+  return desktop && (backend === 'mock' || backend === 'robodk_sim');
+}
+
 /** One-tap run label. A Mock stack must not say RoboDK. */
 export function simRunLabel(backend: string, bridgeSim: boolean): string {
   if (backend === 'mock') return 'Run';

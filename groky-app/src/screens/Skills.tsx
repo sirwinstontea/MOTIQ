@@ -13,7 +13,7 @@ import { bridgeRealArm, devices } from '../devices';
 import { useDevices } from '../hooks/useDevices';
 import { armMissingHint, armOfflineHint, desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { useFullAccess } from '../lib/fullAccess';
-import { onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel, skillsOnPage } from '../lib/simStack';
+import { onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel, simulationSkipsApproval, skillsOnPage } from '../lib/simStack';
 import { confirmAction } from '../lib/confirm';
 import { ago } from '../lib/time';
 import { isLearned } from '../skills/store';
@@ -260,7 +260,8 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
   const roboDK = place === 'RoboDK';
   const st = skills.stats[id];
   useFullAccess(); // re-check when full access is turned on/off
-  const blocked = physicalBlock(skill, real, roboDK);
+  // Mock is simulation too. Its label is "Mock", so it must not be treated as a real arm that needs approval.
+  const blocked = physicalBlock(skill, real, simulationSkipsApproval(desktop, backend, bridgeSim));
 
   const start = (where: RunTarget) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
