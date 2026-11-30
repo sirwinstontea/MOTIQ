@@ -51,22 +51,42 @@ export function matchTaught(query: string, kind: 'object' | 'dest'): TaughtObjec
   return best?.obj;
 }
 
-const GENERIC_NOUN = new Set(['object', 'thing', 'item']);
+const GENERIC_NOUN = new Set(['object', 'thing', 'item', 'oggetto', 'cosa']);
+// Italian color stems the camera uses, and the English word stored on a saved name.
+const COLOR_EN: [string, string][] = [
+  ['arancion', 'orange'],
+  ['giall', 'yellow'],
+  ['ross', 'red'],
+  ['blu', 'blue'],
+  ['verd', 'green'],
+  ['bianc', 'white'],
+  ['ner', 'black'],
+  ['viola', 'purple'],
+  ['grigi', 'grey'],
+  ['marron', 'brown'],
+];
+
+function colorKey(word: string): string {
+  const hit = COLOR_EN.find(([stem]) => word.startsWith(stem));
+  return hit?.[1] ?? word;
+}
 
 /**
- * "red object" is the one saved pickable whose name or alias contains that color.
+ * "red object" or "oggetto rosso" is the one saved pickable of that color.
  * Two of that color stay unmatched, and a place name is left for the cell's containers.
  */
 export function matchTaughtColor(query: string, kind: 'object' | 'dest'): TaughtObject | undefined {
   if (kind !== 'object') return undefined;
   const parts = labelWords(query);
-  if (parts.length !== 2 || !GENERIC_NOUN.has(parts[1]) || parts[0].length < 3) return undefined;
-  const color = parts[0];
+  if (parts.length !== 2) return undefined;
+  const color = GENERIC_NOUN.has(parts[1]) ? parts[0] : GENERIC_NOUN.has(parts[0]) ? parts[1] : '';
+  if (color.length < 3) return undefined;
+  const want = colorKey(color);
   const found: TaughtObject[] = [];
   for (const obj of taught) {
     if (obj.role === 'container') continue;
     const words = [obj.name, obj.id, ...(obj.aliases ?? [])].flatMap((label) => labelWords(String(label ?? '')));
-    if (!words.includes(color) || found.some((row) => row.id === obj.id)) continue;
+    if (!words.some((word) => word === color || colorKey(word) === want) || found.some((row) => row.id === obj.id)) continue;
     found.push(obj);
   }
   return found.length === 1 ? found[0] : undefined;

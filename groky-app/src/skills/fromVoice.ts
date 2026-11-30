@@ -68,7 +68,7 @@ function resolve(ctx: Ctx, raw: unknown, kind: 'object' | 'dest'): string {
   const exact = known.find((o) => o.id === q || o.name.toLowerCase() === q);
   const hit =
     exact ??
-    (kind === 'dest' && (!q || /\b(delivery|zone|pad|box|drop)\b/.test(q)) ? DEST : undefined) ??
+    (kind === 'dest' && (!q || /\b(delivery|zone|pad|box|drop|zona|consegna)\b/.test(q)) ? DEST : undefined) ??
     (word ? known.find((o) => o.id === word) : undefined);
   const use = (o: EnvObject) => {
     if (!ctx.objects.some((x) => x.id === o.id)) ctx.objects.push(clone(o));
@@ -119,7 +119,7 @@ export function knownSpokenId(raw: unknown, kind: 'object' | 'dest'): string | u
   if (exact) return exact.id;
   const word = (kind === 'object' ? WORDS : CONTAINERS).find(([re]) => re.test(q))?.[1];
   if (word) return word;
-  if (kind === 'dest' && /\b(delivery|zone|pad|box|drop)\b/.test(q)) return DEST.id;
+  if (kind === 'dest' && /\b(delivery|zone|pad|box|drop|zona|consegna)\b/.test(q)) return DEST.id;
   return undefined;
 }
 
@@ -215,13 +215,15 @@ export function skillFromVoice(cmd: VoiceCommand, skillId: string, robotModel?: 
 const PICK_THEN_PUT =
   /pick(?:\s+up)?\s+(?:the\s+)?(.+?)\s+and\s+(?:put|place|drop)\s+(?:it\s+)?(?:in|into|on|onto)\s+(?:the\s+)?(.+?)(?:[.!]|$)/i;
 const PUT = /(?:put|place|drop)\s+(?:the\s+)?(.+?)\s+(?:in|into|on|onto)\s+(?:the\s+)?(.+?)(?:[.!]|$)/i;
+const IT_PUT =
+  /(?:metti|posa|lascia|inserisci|appoggia)\s+(?:l'|il\s+|la\s+|lo\s+|i\s+|gli\s+|le\s+)?(.+?)\s+(?:nello|nella|negli|nei|nel|sullo|sulla|sui|sul|dentro|sopra)\s+(?:il\s+|la\s+|lo\s+|l'|i\s+|gli\s+|le\s+)?(.+?)(?:[.!]|$)/i;
 
 function clip(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
 
 function commandFrom(source: string, sentence?: string): VoiceCommand | null {
-  const match = source.match(PICK_THEN_PUT) || source.match(PUT);
+  const match = source.match(PICK_THEN_PUT) || source.match(PUT) || source.match(IT_PUT);
   if (!match) return null;
   const object = clip(match[1]);
   const destination = clip(match[2]);

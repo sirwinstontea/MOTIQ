@@ -88,6 +88,22 @@ check('a desktop session rides on teach requests', () => {
   }
 });
 
+check('an Italian put sentence names the saved object and the bucket', () => {
+  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable', spot: 'free', grasp_m: [-0.62, 0.32, 0.0575] }]);
+  const cmd = goalToVoiceCommand("Metti l'oggetto rosso nel secchio blu.");
+  assert.ok(cmd);
+  assert.equal(cmd!.calls[0].args.object, 'oggetto rosso');
+  assert.equal(cmd!.calls[0].args.destination, 'secchio blu');
+  const doc = skillFromVoice(cmd!, 'skill_it_rosso');
+  assert.equal(doc?.steps.find((s) => s.action === 'PICK')?.target, 'red_mug');
+  assert.equal(doc?.steps.find((s) => s.action === 'PLACE')?.target, 'blue_bucket_01');
+  const screw = goalToVoiceCommand('Metti la vite arancione nel secchio blu.');
+  const screwDoc = screw && skillFromVoice(screw, 'skill_it_vite');
+  assert.equal(screwDoc?.steps.find((s) => s.action === 'PICK')?.target, 'orange_screw_03');
+  assert.equal(screwDoc?.steps.find((s) => s.action === 'PLACE')?.target, 'blue_bucket_01');
+  rememberTaughtObjects([]);
+});
+
 check('a put-in sentence becomes a pick and place skill', () => {
   const cmd = goalToVoiceCommand('Put the orange screw in the blue bucket.');
   assert.ok(cmd);
