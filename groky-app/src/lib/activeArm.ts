@@ -64,7 +64,7 @@ export function simulationRunsThisArm(skillModel: string | null | undefined, bri
 
 export function otherArmSimMessage(skillModel: string, bridgeModel: string): string {
   const have = bridgeModelName(bridgeModel) || 'another arm';
-  return `This simulation is the ${have}. Start RoboDK to run ${skillModel}.`;
+  return `This simulation is the ${have}. Choose ${skillModel} in the arm list, then run it again.`;
 }
 
 // The UR5e sketch refused a pose. Another arm lets RoboDK decide.

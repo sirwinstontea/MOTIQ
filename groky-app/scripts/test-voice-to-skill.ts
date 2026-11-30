@@ -185,8 +185,8 @@ check('a saved skill names the selected arm', () => {
   assert.equal(simulationRunsThisArm('UFACTORY xArm5', 'xArm5 (robot_controller)'), true);
   assert.equal(simulationRunsThisArm('KUKA KR 6', 'KR 6 (robot_controller)'), true);
   assert.equal(simulationRunsThisArm('UFACTORY xArm5', ''), true);
-  assert.match(otherArmSimMessage('UFACTORY xArm5', 'UR5e (robot_controller)'), /UR5e/);
-  assert.equal(/robot_controller|python/i.test(otherArmSimMessage('UFACTORY xArm5', 'UR5e (robot_controller)')), false);
+  assert.match(otherArmSimMessage('UFACTORY xArm5', 'UR5e (robot_controller)'), /Choose UFACTORY xArm5/);
+  assert.equal(/robot_controller|python|RoboDK/i.test(otherArmSimMessage('UFACTORY xArm5', 'UR5e (robot_controller)')), false);
 });
 
 check('another arm is not refused by the UR5e sketch', () => {

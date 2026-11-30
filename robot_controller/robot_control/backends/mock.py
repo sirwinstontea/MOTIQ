@@ -57,9 +57,17 @@ class MockController(RobotController):
             raise RobotControlError(ErrorCode.BACKEND_NOT_CONNECTED, "mock backend not connected")
 
     def _pseudo_joints(self, pose: list[float]) -> list[float]:
+        """A stand-in configuration for a target that has a pose and no taught joints.
+
+        The recipe is the UR5e-shaped guess the mock has always used. Another arm's
+        limits are narrower, so those guessed angles are folded into the selected
+        robot's range. A target that already stores joints_rad is not changed here.
+        """
         x, y, z = pose[:3]
         base = [math.atan2(y, x), -1.2 + 0.5 * z, 1.4 - 0.5 * z, -1.57, -1.57, 0.0]
-        return (base + [0.0] * self.robot.dof)[: self.robot.dof]
+        raw = (base + [0.0] * self.robot.dof)[: self.robot.dof]
+        lim = self.robot.limits
+        return [min(max(q, lo), hi) for q, lo, hi in zip(raw, lim.joint_min_rad, lim.joint_max_rad)]
 
     # --- lifecycle -----------------------------------------------------------
     def connect(self):

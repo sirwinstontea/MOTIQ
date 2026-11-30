@@ -8,6 +8,7 @@ from robot_control.backends.physical_disabled import PhysicalDisabledController
 from robot_control.config import RobotConfig, SafetyConfig, cross_validate
 from robot_control.controller import PathCheckResult, PlannedSegment
 from robot_control.models import ErrorCode, Pose, RobotControlError
+from robot_control.safety.limits import joints_within_limits
 from robot_control.safety.policy import SafetyPolicy
 from robot_control.safety.trajectory import BackendPathChecker
 from robot_control.scene_registry import Detection
@@ -38,6 +39,19 @@ def seg(joints=GOOD_J, pose=GOOD_POSE):
 
 def test_segment_ok(robot_cfg, safety_cfg):
     assert policy(robot_cfg, safety_cfg).check_segment(seg()).approved
+
+
+def test_pose_only_target_stays_inside_a_narrow_arm(robot_dict, scene_cfg):
+    """The mock's guessed joints are a UR5e pose. A locked joint must not fail the move."""
+    robot_dict["model"] = "xArm5"
+    robot_dict["limits"]["joint_min_rad"] = [-6.2832, -2.0595, -3.927, -0.0002, -1.693, -6.2832]
+    robot_dict["limits"]["joint_max_rad"] = [6.2832, 2.0944, 0.192, 0.0002, 3.1416, 6.2832]
+    robot_dict["limits"]["reach_m"] = 0.7
+    robot = RobotConfig.model_validate(robot_dict)
+    mock = MockController(robot, scene_cfg)
+    planned = mock.plan_segment("test_cube_approach", "joint")
+    assert joints_within_limits(planned.end_joints, robot) == []
+    assert planned.end_joints[3] == pytest.approx(0.0, abs=0.001)
 
 
 def test_unreachable(robot_cfg, safety_cfg):
