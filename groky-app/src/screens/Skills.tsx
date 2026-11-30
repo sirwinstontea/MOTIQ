@@ -9,11 +9,11 @@ import SkillPreview from '../components/SkillPreview';
 import TeachFromCamera from '../components/TeachFromCamera';
 import { teachReady, visionReady } from '../skills/fromVision';
 import { Button, IconButton, IconChip, Pill } from '../components/ui';
-import { bridgeRealArm, devices } from '../devices';
+import { armSimKnown, bridgeRealArm, devices } from '../devices';
 import { useDevices } from '../hooks/useDevices';
 import { armMissingHint, armOfflineHint, desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { useFullAccess } from '../lib/fullAccess';
-import { onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel, simulationSkipsApproval, skillsOnPage } from '../lib/simStack';
+import { draftAfterSave, learnedSkillRunsNow, onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel, simulationSkipsApproval, skillsOnPage } from '../lib/simStack';
 import { confirmAction } from '../lib/confirm';
 import { ago } from '../lib/time';
 import { isLearned } from '../skills/store';
@@ -109,9 +109,19 @@ export default function Skills({ skills }: { skills: SkillsApi }) {
       {teaching && (
         <TeachFromCamera
           onClose={() => setTeaching(false)}
-          onDraft={(doc) => {
+          onDraft={(doc, problems) => {
+            const dup = skills.save(doc);
             setTeaching(false);
-            setEditing({ doc });
+            const next = draftAfterSave(
+              problems.length,
+              learnedSkillRunsNow(armSimKnown(), desktopBackend(), devices.arm.url ?? ''),
+              !!dup,
+            );
+            if (next === 'run') {
+              void skills.start(doc.skill.id, 'tap');
+              return;
+            }
+            setEditing({ doc: dup ?? doc });
           }}
         />
       )}
@@ -570,6 +580,8 @@ function sourceLabel(src?: SourceInfo): string {
       return 'learned from the camera';
     case 'voice':
       return 'made by voice';
+    case 'goal_text':
+      return 'drafted from the task';
     case 'grok_prompt':
       return 'written by Grok';
     default:

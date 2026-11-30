@@ -9,7 +9,7 @@ import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
 import { rememberSkill } from '../src/skills/remember';
 import { rememberTaughtObjects } from '../src/skills/taught';
-import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
+import { armMotionHeaders, draftAfterSave, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { armOpts, makeSkill, newSkill, physicalBlock, realArmProblems, validateSkill } from '../src/skills/index';
@@ -67,6 +67,28 @@ check('non-robot-only command yields null', () => {
     calls: [{ name: 'vision_look', args: {} }],
   };
   assert.equal(skillFromVoice(cmd, 'skill_voice_test_2'), null);
+});
+
+check('a sentence drafted on this computer is kept as a skill file', () => {
+  const doc = typedSkill('Put the orange screw in the blue bucket.');
+  assert.ok(doc);
+  doc!.skill.source = { type: 'goal_text', prompt: 'Put the orange screw in the blue bucket.' };
+  assert.equal(isLearned(doc!), true);
+  const grok = typedSkill('Put the white lid on the delivery zone.');
+  assert.ok(grok);
+  grok!.skill.source = { type: 'grok_prompt', prompt: 'Put the white lid on the delivery zone.' };
+  assert.equal(isLearned(grok!), true);
+  const hand = typedSkill('Put the green ring in the blue bucket.');
+  assert.ok(hand);
+  hand!.skill.source = { type: 'hand' };
+  assert.equal(isLearned(hand!), false);
+});
+
+check('a clear camera draft runs in simulation and a problem opens the editor', () => {
+  assert.equal(draftAfterSave(0, true, false), 'run');
+  assert.equal(draftAfterSave(1, true, false), 'edit');
+  assert.equal(draftAfterSave(0, true, true), 'edit');
+  assert.equal(draftAfterSave(0, false, false), 'edit');
 });
 
 check('a typed task without a voice key becomes a skill', () => {

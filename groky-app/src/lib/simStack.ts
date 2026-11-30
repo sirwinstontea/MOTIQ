@@ -105,6 +105,12 @@ export function learnedSkillRunsNow(known: SimKnowledge, backend: string, armUrl
   return stackIsSimulation(known, backend);
 }
 
+/** A clear camera or video draft runs in simulation. A problem, a copy, or a real arm opens the editor. */
+export function draftAfterSave(problems: number, runsNow: boolean, duplicate: boolean): 'run' | 'edit' {
+  if (problems > 0 || duplicate || !runsNow) return 'edit';
+  return 'run';
+}
+
 // Headers for one arm-bridge request. A desktop mock/RoboDK stack asks the bridge to refuse
 // if it is actually driving a physical arm, even before the first /health reply.
 // An explicit health "not simulation" does not send that header. A real-arm run never does.

@@ -1,12 +1,14 @@
 // Learned skills (a typed or spoken task, a demonstration video, or the camera) are also kept on this computer
 // by the teach server (computer-vision-to-app/teach_server.py -> computer-vision/data/skills/learned/<id>.json).
 // The app keeps its own copy; the file is the one that survives a reinstall.
+// goal_text is a clear sentence drafted on this computer. grok_prompt is a sentence the model turned into steps.
 import env from '../lib/config';
 import { sessionHeaders } from '../lib/desktopConfig';
 import type { SkillDoc } from './schema';
 
-export const isLearned = (doc: SkillDoc) =>
-  ['voice', 'video', 'vision'].includes(String(doc.skill.source?.type ?? ''));
+const LEARNED_SOURCES = ['voice', 'video', 'vision', 'goal_text', 'grok_prompt'];
+
+export const isLearned = (doc: SkillDoc) => LEARNED_SOURCES.includes(String(doc.skill.source?.type ?? ''));
 
 async function call(path: string, init?: RequestInit, timeout = 5000): Promise<any> {
   if (!env.teachServer) return null;

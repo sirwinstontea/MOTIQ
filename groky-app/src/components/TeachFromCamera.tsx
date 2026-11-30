@@ -18,7 +18,7 @@ import {
 import { Colors, radius, shadowFloat, type, useStyles, useTheme } from '../theme';
 import { Button, IconButton } from './ui';
 
-type Props = { onClose: () => void; onDraft: (doc: SkillDoc) => void };
+type Props = { onClose: () => void; onDraft: (doc: SkillDoc, problems: string[]) => void };
 type Phase = 'ready' | 'watching' | 'review' | 'writing';
 
 // Show the robot a task: record what the vision server sees, then Grok turns it into a skill draft
@@ -76,7 +76,7 @@ export default function TeachFromCamera({ onClose, onDraft }: Props) {
     try {
       const out = await skillFromVision(obs, note);
       if (out.problems.length) setError(`Draft has problems to fix in the editor: ${out.problems[0]}`);
-      onDraft(out.doc);
+      onDraft(out.doc, out.problems);
     } catch (e: any) {
       setError(String(e?.message ?? e));
       setPhase('review');
@@ -94,7 +94,7 @@ export default function TeachFromCamera({ onClose, onDraft }: Props) {
     try {
       const out = await skillFromVideo({ uri: a.uri, file: a.file, mimeType: a.mimeType, name: a.name }, note);
       if (out.problems.length) setError(`Draft has problems to fix in the editor: ${out.problems[0]}`);
-      onDraft(out.doc);
+      onDraft(out.doc, out.problems);
     } catch (e: any) {
       setError(String(e?.message ?? e));
       setPhase(obs ? 'review' : 'ready');
@@ -114,7 +114,7 @@ export default function TeachFromCamera({ onClose, onDraft }: Props) {
             </View>
             <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>
               <Text style={s.hint}>
-                Press Start, do the task in front of the camera, then press Stop. Motiq saves the skill.
+                Press Start, do the task in front of the camera, then press Stop. Motiq saves the skill. A clear task runs in simulation.
                 {teachReady() ? ' Or upload a recorded demonstration video (talking while you do it helps).' : ''}
               </Text>
               {phase === 'writing' && videoName && (
