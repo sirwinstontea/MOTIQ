@@ -393,6 +393,20 @@ check('a color without a piece name is a guess, and the named piece is not', () 
   assert.equal((named!.interpretation?.uncertainties ?? []).length, 0);
 });
 
+check('a tap on a real arm still needs approval when full access is on', () => {
+  const doc = typedSkill('Put the orange screw in the blue bucket.');
+  assert.ok(doc);
+  const prev = fullAccess();
+  setFullAccess(true);
+  try {
+    assert.match(physicalBlock(doc!, true, false, false) ?? '', /Approve/);
+    assert.equal(physicalBlock(doc!, true, false, true), null);
+    assert.equal(physicalBlock(doc!, true, true, false), null);
+  } finally {
+    setFullAccess(prev);
+  }
+});
+
 check('a mock simulation runs a new skill without approval', () => {
   const doc = typedSkill('Put the orange screw in the blue bucket.');
   assert.ok(doc);

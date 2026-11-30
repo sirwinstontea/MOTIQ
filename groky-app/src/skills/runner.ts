@@ -28,13 +28,19 @@ export type RunTarget = 'sim' | 'real' | 'robot';
 
 type Callbacks = { progress: (p: Progress) => void; result: (i: number, r: StepResult) => void };
 
-export async function runSkill(doc: SkillDoc, token: Token, on: Callbacks, target?: RunTarget) {
-  if (target !== 'robot') return runSkillOn(doc, token, on, target);
+export async function runSkill(
+  doc: SkillDoc,
+  token: Token,
+  on: Callbacks,
+  target?: RunTarget,
+  skipFileApproval = false,
+) {
+  if (target !== 'robot') return runSkillOn(doc, token, on, target, skipFileApproval);
   const problems = physicalArmProblems(doc);
   if (problems.length) return { ok: false, state: 'failed' as const, error: problems[0], results: [] };
   setArmTargetReal(true);
   try {
-    return await runSkillOn(doc, token, on, target);
+    return await runSkillOn(doc, token, on, target, skipFileApproval);
   } finally {
     setArmTargetReal(false);
   }
@@ -45,13 +51,14 @@ async function runSkillOn(
   token: Token,
   on: { progress: (p: Progress) => void; result: (i: number, r: StepResult) => void },
   target?: RunTarget,
+  skipFileApproval = false,
 ): Promise<{ ok: boolean; state: 'done' | 'failed' | 'stopped'; error?: string; results: StepResult[] }> {
   const device = deviceOf(doc);
   if ((target === 'real' || target === 'robot') && !devices[device].url)
     return { ok: false, state: 'failed', error: armMissingHint(isMotiqDesktop()), results: [] };
   const real = target === 'sim' ? false : !!devices[device].url;
   // 'robot' = the physical arm: the real-robot approval applies even though the bridge runs SIM=1
-  const blocked = physicalBlock(doc, real, real && bridgeIsSim(device) && target !== 'robot');
+  const blocked = physicalBlock(doc, real, real && bridgeIsSim(device) && target !== 'robot', skipFileApproval);
   if (blocked) return { ok: false, state: 'failed', error: blocked, results: [] };
 
   const opts = armOpts(doc);

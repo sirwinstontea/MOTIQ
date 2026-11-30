@@ -14,6 +14,7 @@ import {
 } from '../skills';
 import { activeArmModel, armLabel, rememberActiveArm } from '../lib/activeArm';
 import { armMissingHint, desktopBackend, isMotiqDesktop, voiceKeyMissingHint } from '../lib/desktopConfig';
+import { fullAccess } from '../lib/fullAccess';
 import { learnedSkillRunsNow, runPlacePhrase, voiceMayRun, voiceSkillBriefs } from '../lib/simStack';
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
 import { skillFromVoice, typedSkill } from '../skills/fromVoice';
@@ -290,7 +291,7 @@ export function useSkills() {
             results[i] = res;
             return { ...r, results };
           }),
-      }, where);
+      }, where, via === 'voice' && fullAccess());
 
       const endedAt = Date.now();
       token.current = null;

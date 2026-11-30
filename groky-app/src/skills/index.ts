@@ -1,7 +1,6 @@
 // Skills in the MOTIQ skill format (see schema.ts and templates/pick_place_ur5e.json).
 import { Ionicons } from '@expo/vector-icons';
 import env from '../lib/config';
-import { fullAccess } from '../lib/fullAccess';
 import { defaultOpts, resolveParams, type ArmOpts } from '../robot/arm';
 import { ARM_LIMITS, profiles } from '../robot/profiles';
 import template from './templates/pick_place_ur5e.json';
@@ -190,12 +189,13 @@ export function physicalArmProblems(doc: SkillDoc): string[] {
 // why the skill may not move a real robot, or null
 // roboDK: the bridge runs SIM=1 (URSim + RoboDK, the physical arm is never used), so no real-robot approval is
 // needed; the bridge still refuses if it is in fact on the physical arm (X-Require-Sim)
-export function physicalBlock(doc: SkillDoc, real: boolean, roboDK = false): string | null {
+export function physicalBlock(doc: SkillDoc, real: boolean, roboDK = false, skipFileApproval = false): string | null {
   if (!real) return null;
   const arm = realArmProblems(doc);
   if (arm.length) return `${arm[0]} Edit the skill (or ask Grok to change it) to run it on the arm.`;
-  if (fullAccess() || roboDK) {
-    // operator turned on full access: no per-skill approval, but a broken skill still doesn't run
+  // A simulation needs no approval. Voice may skip the skill file only after a spoken yes (full access).
+  // A tap on a real arm always needs the skill approved.
+  if (skipFileApproval || roboDK) {
     const errs = validateSkill(doc).errors;
     return errs.length ? `the skill has errors: ${errs[0]}` : null;
   }
