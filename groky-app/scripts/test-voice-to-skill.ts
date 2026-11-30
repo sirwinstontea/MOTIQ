@@ -432,6 +432,15 @@ check('a color without a piece name is a guess, and the named piece is not', () 
     calls: [{ name: 'arm_pick_and_place', args: { object: 'orange screw', destination: 'blue bucket' } }],
   }, 'skill_named_piece');
   assert.equal((named!.interpretation?.uncertainties ?? []).length, 0);
+  const mug = skillFromVoice({
+    id: 'mug',
+    text: 'Put the red mug into the blue bucket.',
+    calls: [{ name: 'arm_pick_and_place', args: { object: 'red mug', destination: 'blue bucket' } }],
+  }, 'skill_red_mug');
+  const blocked = physicalBlock(mug!, true, true, false) ?? '';
+  assert.match(blocked, /Teach the red mug in Settings/);
+  assert.equal(/real arm|Grok|object_red_mug|orange_screw/i.test(blocked), false);
+  assert.match(physicalBlock(mug!, true, false, false) ?? '', /Teach the red mug/);
 });
 
 check('a tap on a real arm still needs approval when full access is on', () => {

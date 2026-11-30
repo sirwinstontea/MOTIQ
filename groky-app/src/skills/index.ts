@@ -188,13 +188,35 @@ export function physicalArmProblems(doc: SkillDoc): string[] {
 
 // ---------- safety gates ----------
 
+function objectName(doc: SkillDoc, id: string): string {
+  const named = doc.environment?.objects?.find((o) => o.id === id)?.name?.trim();
+  return named || id.replace(/^object_/, '').replace(/_/g, ' ');
+}
+
+/** A pick or place the cell has no taught spot for. The simulation cannot invent that move. */
+export function untaughtTarget(doc: SkillDoc): string | null {
+  for (const step of doc.steps) {
+    if (step.action === 'PICK' && step.target && !CELL_OBJECTS.includes(step.target)) return step.target;
+    if (step.action === 'PLACE' && step.target && !CELL_DESTINATIONS.includes(step.target)) return step.target;
+  }
+  return null;
+}
+
+export function untaughtObjectMessage(name: string): string {
+  return `Teach the ${name} in Settings before this skill can run.`;
+}
+
 // why the skill may not move a real robot, or null
 // roboDK: the bridge runs SIM=1 (URSim + RoboDK, the physical arm is never used), so no real-robot approval is
 // needed; the bridge still refuses if it is in fact on the physical arm (X-Require-Sim)
 export function physicalBlock(doc: SkillDoc, real: boolean, roboDK = false, skipFileApproval = false): string | null {
   if (!real) return null;
-  const arm = realArmProblems(doc);
-  if (arm.length) return `${arm[0]} Edit the skill (or ask Grok to change it) to run it on the arm.`;
+  const missing = untaughtTarget(doc);
+  if (missing) return untaughtObjectMessage(objectName(doc, missing));
+  if (!roboDK) {
+    const arm = realArmProblems(doc);
+    if (arm.length) return `${arm[0]} Edit the skill before it can run on the arm.`;
+  }
   // A simulation needs no approval. Voice may skip the skill file only after a spoken yes (full access).
   // A tap on a real arm always needs the skill approved.
   if (skipFileApproval || roboDK) {
