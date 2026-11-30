@@ -121,7 +121,15 @@ jobs:
       - name: Build MOTIQ.dmg and zip
         working-directory: desktop
         run: |
-          npm ci
+          # Electron's postinstall downloads its zip and often answers HTTP 500.
+          ok=0
+          for attempt in 1 2 3; do
+            if npm ci; then ok=1; break; fi
+            echo "npm ci failed (attempt $attempt)"
+            rm -rf node_modules
+            sleep $((attempt * 10))
+          done
+          test "$ok" = 1
           npm run build:web
           npx electron-builder --mac --publish never
       - name: Upload macOS installer
