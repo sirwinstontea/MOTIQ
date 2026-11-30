@@ -47,4 +47,8 @@ shake = np.random.default_rng(1).integers(-18, 19, size=camera.shape)
 camera[gray] = np.clip(camera[gray] + shake[gray], 0, 255)
 assert color_blobs(camera.astype(np.uint8)) == [], "a camera background must stay with the vision model"
 
+close = np.full((240, 320, 3), (0, 140, 255), np.uint8)
+close[:8, :] = 230
+assert color_blobs(close) == [], "a close-up of a smooth object must stay with the vision model"
+
 print("color blobs ok")

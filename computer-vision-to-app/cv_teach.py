@@ -48,6 +48,9 @@ EDGE_FRAC = 0.02
 # The synthetic preview is a flat gray field (JPEG noise stays under this). A camera
 # background varies more, so a smooth colored thing in that frame is left for YOLO-World.
 BG_STD = 4.0
+# A block on the table is a small part of the frame. A smooth object filmed up close
+# covers most of it and is left for YOLO-World.
+FILL_FRAC = 0.45
 # what YOLO-World looks for: the four demo pieces first, then everyday things a person might use instead
 CLASSES = ["orange screw", "blue bucket", "green ring", "white bucket lid", "cup", "bowl", "box", "bottle",
            "pen", "hand"]
@@ -204,6 +207,14 @@ def _textured_background(hsv, color_mask) -> bool:
     return float(vals.std()) > BG_STD
 
 
+def _fills_frame(color_mask) -> bool:
+    """True when the colored region is a close-up rather than a block on the table."""
+    total = color_mask.size
+    if total == 0:
+        return False
+    return cv2.countNonZero(color_mask) / total > FILL_FRAC
+
+
 def color_blobs(img) -> list[Seen]:
     """Flat colored blocks on a flat preview. A mark, a varied hue, or a camera background stays with YOLO-World."""
     if img is None or img.size == 0:
@@ -211,7 +222,7 @@ def color_blobs(img) -> list[Seen]:
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     edges = cv2.Canny(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), 40, 120)
     mask = cv2.inRange(hsv, (0, 50, 40), (180, 255, 255))
-    if _textured_background(hsv, mask):
+    if _textured_background(hsv, mask) or _fills_frame(mask):
         return []
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
