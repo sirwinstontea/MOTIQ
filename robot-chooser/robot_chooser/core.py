@@ -1045,6 +1045,7 @@ class Chooser:
                         "# Do not edit: change robot-chooser/hardware.yaml or catalog.yaml and re-apply.\n")
                 _write(p, head + dump_yaml(generated[key]))
                 files.append(str(p.relative_to(self.root)).replace("\\", "/"))
+            self._restore_saved_objects()
         else:
             # never leave a previous robot's generated files active (no silent fallback)
             for p in active.values():
@@ -1072,6 +1073,26 @@ class Chooser:
         report["generated_at"] = now
         _write(self.hardware_path, render_hardware(hw, report))
         return self.state()
+
+    def _restore_saved_objects(self) -> None:
+        """Put objects the user saved back onto the scene just generated from the template.
+
+        The UR5e cell is rebuilt from scene.example.yaml, which is not edited. Without this,
+        choosing the arm again deletes every object saved in Settings.
+        """
+        path = self.objects_path()
+        if not path.is_file():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return
+        rows = data.get("objects") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return
+        saved = [row for row in rows if isinstance(row, dict) and row.get("id") and row.get("name")]
+        if saved:
+            self._merge_object_labels_into_scenes(saved)
 
 
 # --------------------------------------------------------------------------------------------------

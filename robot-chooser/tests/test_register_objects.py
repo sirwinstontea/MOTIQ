@@ -69,3 +69,10 @@ def test_register_creates_a_scene_when_the_controller_has_none(ch, repo):
     saved = json.loads(ch.objects_path().read_text(encoding="utf-8"))
     assert saved["objects"][0]["spot"] == "free"
     SceneConfig.model_validate(data)
+    example_after = example.read_text(encoding="utf-8")
+    ch.apply()
+    assert example.read_text(encoding="utf-8") == example_after
+    again = yaml.safe_load(scene_path.read_text(encoding="utf-8"))
+    assert again["objects"]["red_mug"]["grasp_target"] == "red_mug_grasp"
+    assert again["targets"]["red_mug_grasp"]["pose_m_rad"][1] != again["targets"]["blue_bucket_01_grasp"]["pose_m_rad"][1]
+    SceneConfig.model_validate(again)
