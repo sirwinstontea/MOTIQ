@@ -36,4 +36,15 @@ marked = solid((0, 140, 255))
 marked[100:112, 55:105] = (20, 20, 20)
 assert color_blobs(marked) == [], "a marked object must stay with the vision model"
 
+ok, encoded = cv2.imencode(".jpg", solid((0, 140, 255)), [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+assert ok
+jpeg = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+assert len(color_blobs(jpeg)) == 1, "a flat preview survives JPEG"
+
+camera = solid((0, 140, 255)).astype(np.int16)
+gray = np.all(solid((0, 140, 255)) == 230, axis=2)
+shake = np.random.default_rng(1).integers(-18, 19, size=camera.shape)
+camera[gray] = np.clip(camera[gray] + shake[gray], 0, 255)
+assert color_blobs(camera.astype(np.uint8)) == [], "a camera background must stay with the vision model"
+
 print("color blobs ok")
