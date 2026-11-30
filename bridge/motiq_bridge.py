@@ -1379,8 +1379,7 @@ class Bridge:
             code = err.get("code", str(r.status_code))
             msg = err.get("message", r.text[:200])
             if code == "FAULT_LATCHED":
-                msg += (" An operator must reset it on the robot PC: "
-                        "curl -X POST localhost:8765/operator/reset -d '{\"operator\":\"<name>\"}'")
+                msg += latched_fault_note(self._physical.sim)
             return {"ok": False, "error": msg, "code": code, "task_id": task_id}
 
         self.active_task = task_id
@@ -1464,9 +1463,11 @@ class Bridge:
         name = name.lower()
         if target == "real" and self._physical.sim:
             return self._real_tool(name, a)
-        if self.ursim and name != "status" and _ARM.get() is None:   # (not for a physical-arm tool)
-            self.ursim.ensure()
-            self._clear_sim_fault()           # SIM=1: start / power on URSim if it isn't ready (raises Refused)
+        if name != "status" and _ARM.get() is None and self._physical.sim:
+            # A simulation fault must not stick. URSim is optional; mock and RoboDK leave it off.
+            if self.ursim:
+                self.ursim.ensure()
+            self._clear_sim_fault()
         if name in ("pick", "pick_object"):
             oid = self.resolve_object(a.get("object") or a.get("target"))
             self.ensure_visible(oid)
@@ -1883,6 +1884,18 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
         return JSONResponse(res, status_code=code)
 
     return app
+
+
+def latched_fault_note(sim: bool) -> str:
+    """What to tell the user when the controller is stuck after a fault.
+
+    A simulation clears that fault on the next command. A real arm does not, and the
+    note for it stays with the operator reset.
+    """
+    if sim:
+        return " Try the skill again."
+    return (" An operator must reset it on the robot PC: "
+            "curl -X POST localhost:8765/operator/reset -d '{\"operator\":\"<name>\"}'")
 
 
 def main(argv: Optional[list[str]] = None) -> int:
