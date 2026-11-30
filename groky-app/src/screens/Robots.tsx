@@ -9,7 +9,7 @@ import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import env from '../lib/config';
 import { armLabel, armSpeedHint, rememberActiveArm } from '../lib/activeArm';
-import { armMissingHint, isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
+import { armMissingHint, armSelectNotice, isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
 import { ARM_ID_RE, CatalogArm, NewArm, armStatusLabel, catalogNotice, importArmBody, importFailureNotice, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
 
 type ToolLine = Extract<Line, { kind: 'tool' }>;
@@ -128,14 +128,12 @@ function ArmCatalog() {
       setArms(r.robots);
       const blocked = r.report?.status !== 'READY';
       if (!blocked) rememberActiveArm(armLabel(a));
-      const restarted = blocked ? false : await restartDesktopServices();
+      const restarted = blocked ? null : await restartDesktopServices();
       setMsg({
         text: blocked
           ? catalogNotice(isMotiqDesktop(), `${a.id} is not ready: ${r.report.blockers.map((b) => b.message).join('; ')}`)
-          : restarted
-            ? `${a.model} is the active arm.`
-            : `${a.model} saved. Restart Motiq to apply.`,
-        bad: blocked,
+          : armSelectNotice(a.model, restarted?.outcome ?? 'unavailable', restarted?.status),
+        bad: blocked || restarted?.outcome !== 'ready',
       });
     } else setMsg({ text: catalogNotice(isMotiqDesktop(), r.message), bad: true });
   };
@@ -156,15 +154,13 @@ function ArmCatalog() {
     const blocked = r.report?.status !== 'READY';
     const active = r.robots.find((a) => a.active);
     if (!blocked && active) rememberActiveArm(armLabel(active));
-    const restarted = blocked ? false : await restartDesktopServices();
+    const restarted = blocked ? null : await restartDesktopServices();
     const name = active?.model || r.report?.robot || 'Arm';
     setMsg({
       text: blocked
         ? importFailureNotice(true, (r.report?.blockers ?? []).map((b) => b.message).join('; '))
-        : restarted
-          ? `${name} is the active arm.`
-          : `${name} saved. Restart Motiq to apply.`,
-      bad: blocked,
+        : armSelectNotice(name, restarted?.outcome ?? 'unavailable', restarted?.status),
+      bad: blocked || restarted?.outcome !== 'ready',
     });
   };
 

@@ -20,7 +20,7 @@ const {
   hasTrainingPack,
   ensureTrainingPack,
 } = require('./runtime');
-const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack } = require('./stackPolicy');
+const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack, stackSettled } = require('./stackPolicy');
 
 const store = new Store({ name: 'motiq-config' });
 let mainWindow = null;
@@ -137,11 +137,13 @@ async function startStack() {
 
   const found = findPython(root, { packaged: app.isPackaged });
   if (!found.python) {
+    setStatus('Motiq could not start');
     dialog.showErrorBox('MOTIQ', 'Motiq is not ready yet. Open it again.');
     return;
   }
   if (!fs.existsSync(script)) {
     console.error('[stack] missing launcher', script);
+    setStatus('Motiq could not start');
     dialog.showErrorBox('MOTIQ', 'Motiq could not start. Open it again.');
     return;
   }
@@ -270,6 +272,20 @@ async function restartStack() {
   await startStack();
 }
 
+function waitForStackStatus(timeoutMs = 180000) {
+  const start = Date.now();
+  return new Promise((resolve) => {
+    const tick = () => {
+      if (stackSettled(statusText) || Date.now() - start >= timeoutMs) {
+        resolve(statusText);
+        return;
+      }
+      setTimeout(tick, 200);
+    };
+    tick();
+  });
+}
+
 function uiUrl() {
   const renderer = path.join(__dirname, '..', 'renderer', 'index.html');
   if (fs.existsSync(renderer)) {
@@ -365,7 +381,9 @@ ipcMain.handle('motiq:get-status', () => statusText);
 
 ipcMain.handle('motiq:restart-services', async () => {
   await restartStack();
-  return { ok: true };
+  const status = await waitForStackStatus();
+  await pushConfigToRenderer();
+  return { ok: status === 'Ready', status };
 });
 
 ipcMain.handle('motiq:set-backend', async (_e, backend) => {
@@ -373,8 +391,9 @@ ipcMain.handle('motiq:set-backend', async (_e, backend) => {
   if (!next) return { ok: false, error: 'backend must be mock or robodk_sim' };
   store.set('backend', next);
   await restartStack();
+  const status = await waitForStackStatus();
   await pushConfigToRenderer();
-  return { ok: true, backend: next };
+  return { ok: status === 'Ready', backend: next, status };
 });
 
 ipcMain.handle('motiq:set-api-key', async (_e, value) => {
@@ -401,6 +420,7 @@ ipcMain.handle('motiq:save-first-run', async (_e, payload) => {
   if (payload?.visionMode) store.set('visionMode', payload.visionMode);
   store.set('firstRunComplete', true);
   await restartStack();
+  await waitForStackStatus();
   const cfg = injectDesktopConfig();
   await pushConfigToRenderer();
   return cfg;

@@ -31,8 +31,8 @@ declare global {
       ensureTrainingPack?: () => Promise<{ ok: boolean; already?: boolean; error?: string }>;
       onStatus?: (fn: (text: string) => void) => () => void;
       getStatus?: () => Promise<string>;
-      restartServices?: () => Promise<{ ok: boolean }>;
-      setBackend?: (backend: 'mock' | 'robodk_sim') => Promise<{ ok: boolean; backend?: string; error?: string }>;
+      restartServices?: () => Promise<{ ok: boolean; status?: string }>;
+      setBackend?: (backend: 'mock' | 'robodk_sim') => Promise<{ ok: boolean; backend?: string; error?: string; status?: string }>;
       setApiKey?: (value: string) => Promise<{ ok: boolean; hasKey?: boolean; error?: string; cfg?: DesktopCfg }>;
     };
   }
@@ -110,16 +110,27 @@ export function armOfflineHint(desktop: boolean): string {
   return desktop ? 'The arm is not answering.' : 'The arm is offline.';
 }
 
-// The desktop app owns the local stack. Returns false in a browser with no Electron shell.
-export async function restartDesktopServices(): Promise<boolean> {
+export type StackRestart = 'ready' | 'starting' | 'unavailable';
+
+// The desktop app owns the local stack. A browser with no Electron shell cannot restart it.
+export async function restartDesktopServices(): Promise<{ outcome: StackRestart; status: string }> {
   try {
     const desk = typeof window !== 'undefined' ? window.motiqDesktop : undefined;
-    if (!desk?.restartServices) return false;
-    await desk.restartServices();
-    return true;
+    if (!desk?.restartServices) return { outcome: 'unavailable', status: '' };
+    const result = await desk.restartServices();
+    const status = typeof result?.status === 'string' ? result.status : '';
+    if (status === 'Ready' || (result?.ok === true && !status)) return { outcome: 'ready', status: status || 'Ready' };
+    return { outcome: 'starting', status };
   } catch {
-    return false;
+    return { outcome: 'unavailable', status: '' };
   }
+}
+
+export function armSelectNotice(model: string, outcome: StackRestart, status = ''): string {
+  if (outcome === 'ready') return `${model} is the active arm.`;
+  if (outcome === 'unavailable') return `${model} saved. Restart Motiq to apply.`;
+  if (status && status !== 'Ready') return `${model} saved. ${status}`;
+  return `${model} saved. The arm is still starting.`;
 }
 
 /** Sent with teach and skill requests when the desktop shell minted a session. */

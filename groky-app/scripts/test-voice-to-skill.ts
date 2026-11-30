@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { isLearned } from '../src/skills/store';
 import { armLabel, armSpeedHint, isTemplateArm, rememberActiveArm, sketchDefersToBridge, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
-import { armMissingHint, armOfflineHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
+import { armMissingHint, armOfflineHint, armSelectNotice, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
 import { rememberSkill } from '../src/skills/remember';
@@ -383,6 +383,10 @@ check('desktop settings never tell the user to start a server', () => {
   }
   assert.match(hardwareHint(true), /RoboDK/);
   assert.match(chooserMissingHint(true), /still starting/);
+  assert.equal(armSelectNotice('UFACTORY xArm5', 'ready'), 'UFACTORY xArm5 is the active arm.');
+  assert.equal(armSelectNotice('UFACTORY xArm5', 'starting', 'Show Motion is not ready yet'), 'UFACTORY xArm5 saved. Show Motion is not ready yet');
+  assert.equal(armSelectNotice('UFACTORY xArm5', 'unavailable'), 'UFACTORY xArm5 saved. Restart Motiq to apply.');
+  assert.equal(/python|bridge/i.test(armSelectNotice('UFACTORY xArm5', 'starting')), false);
 });
 
 check('an unclear sentence does not invent a skill', () => {

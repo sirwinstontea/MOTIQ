@@ -1,7 +1,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack } = require('../src/stackPolicy');
+const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack, stackSettled } = require('../src/stackPolicy');
 
 assert.equal(keepStatusOnUpdaterMiss('Preparing Motiq…'), 'Preparing Motiq…');
 assert.equal(keepStatusOnUpdaterMiss('Starting the camera...'), 'Starting the camera...');
@@ -26,6 +26,12 @@ assert.equal(shouldRestartStack({ quitting: false, stopping: false, restarts: 0,
 assert.equal(holdStack('Motiq is already running'), true);
 assert.equal(holdStack('Start RoboDK'), true);
 assert.equal(holdStack('Ready'), false);
+assert.equal(stackSettled('Ready'), true);
+assert.equal(stackSettled('Start RoboDK'), true);
+assert.equal(stackSettled('Show Motion is not ready yet'), true);
+assert.equal(stackSettled('Starting Motiq…'), false);
+assert.equal(stackSettled('Starting the camera...'), false);
+assert.equal(stackSettled('Stopping…'), false);
 assert.equal(holdStack('Services stopped'), false);
 
 function functionBody(src, name) {

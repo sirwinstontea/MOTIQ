@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import env from '../lib/config';
 import { armLabel, rememberActiveArm } from '../lib/activeArm';
-import { restartDesktopServices } from '../lib/desktopConfig';
+import { armSelectNotice, restartDesktopServices } from '../lib/desktopConfig';
 import {
   fetchChooserState,
   getChooserUrl,
@@ -123,13 +123,11 @@ export default function Settings({ open, onClose }: Props) {
         const chosen = st.catalog?.find((r) => r.id === (st.hardware?.active_robot || id));
         rememberActiveArm(armLabel(chosen));
       }
-      const restarted = ready ? await restartDesktopServices() : false;
+      const restarted = ready ? await restartDesktopServices() : null;
       const label = st.report?.label || st.report?.status || 'updated';
       setMsg(
         ready
-          ? restarted
-            ? `${label} is the active arm.`
-            : `${label} saved. Restart Motiq to apply.`
+          ? armSelectNotice(label, restarted?.outcome ?? 'unavailable', restarted?.status)
           : `${id} is not ready yet.`,
       );
     } catch (e: any) {
@@ -177,12 +175,18 @@ export default function Settings({ open, onClose }: Props) {
       const ready = st.report?.status === 'READY';
       const desk = typeof window !== 'undefined' ? window.motiqDesktop : undefined;
       if (ready && desk?.setBackend && (backend === 'mock' || backend === 'robodk_sim')) {
-        await desk.setBackend(backend);
-        setMsg(backend === 'mock' ? 'Mock simulation.' : 'RoboDK simulation.');
-      } else if (ready && (await restartDesktopServices())) {
-        setMsg(backend === 'mock' ? 'Mock simulation.' : 'RoboDK simulation.');
+        const saved = await desk.setBackend(backend);
+        const up = saved?.status === 'Ready' || (saved?.ok === true && !saved?.status);
+        setMsg(up ? (backend === 'mock' ? 'Mock simulation.' : 'RoboDK simulation.') : `Saved. ${saved?.status || 'The arm is still starting.'}`);
       } else if (ready) {
-        setMsg('Saved. Restart Motiq to apply.');
+        const restarted = await restartDesktopServices();
+        setMsg(
+          restarted.outcome === 'ready'
+            ? backend === 'mock'
+              ? 'Mock simulation.'
+              : 'RoboDK simulation.'
+            : armSelectNotice('This setup', restarted.outcome, restarted.status),
+        );
       } else {
         setMsg('That setup is not ready yet.');
       }
