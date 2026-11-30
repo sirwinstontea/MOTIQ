@@ -47,3 +47,28 @@ export function sketchRefusal(error: string): boolean {
 export function sketchDefersToBridge(model: string | null | undefined, error: string | undefined, bridge: boolean): boolean {
   return bridge && !isTemplateArm(model) && sketchRefusal(error ?? '');
 }
+
+// Free jogs are UR5e motion. Another simulated arm only runs named controller moves.
+const JOG_MOVES = new Set([
+  'move_up',
+  'move_down',
+  'move_left',
+  'move_right',
+  'move_forward',
+  'move_backward',
+  'move_joint',
+  'move_joints',
+  'rotate_yaw',
+  'rotate_roll',
+  'rotate_pitch',
+  'move_to_pose',
+  'close_gripper',
+]);
+
+export function jogMove(id: string | null | undefined): boolean {
+  return JOG_MOVES.has((id ?? '').toLowerCase());
+}
+
+export function otherArmJogMessage(): string {
+  return 'This arm runs home, pick, and place. RoboDK checks those.';
+}

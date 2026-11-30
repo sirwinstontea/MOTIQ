@@ -1,5 +1,5 @@
 // Run a skill against the arm model without touching anything: feasibility check + data for the preview.
-import { isTemplateArm, sketchRefusal } from '../lib/activeArm';
+import { isTemplateArm, jogMove, otherArmJogMessage, sketchRefusal } from '../lib/activeArm';
 import { applyArm, ArmState, evaluate, initialArm, Keyframe, World, worldFromEnv } from '../robot/arm';
 import { armOpts, deviceOf, isLookStep, primitivesOf, primLabel } from './index';
 import type { SkillDoc, SkillStep } from './schema';
@@ -87,6 +87,21 @@ export function dryRun(doc: SkillDoc, start: ArmState = initialArm()): DryRun {
 
     for (const [j, call] of (step.primitive_sequence ?? []).entries()) {
       const label = `${step.action} · ${primLabel(call)}`;
+      if (!isTemplateArm(doc.robot?.model) && jogMove(call.primitive)) {
+        warnings.push(`Step ${i + 1} (${step.action}): ${otherArmJogMessage()}`);
+        beats.push({
+          step: i,
+          prim: j,
+          label,
+          note: 'Named moves only',
+          warn: true,
+          scan: false,
+          seconds: 0.5,
+          frames: hold(0.5),
+          joints: state.joints,
+        });
+        continue;
+      }
       const out = applyArm(call.primitive, call.parameters, state, world, opts, prims);
       if (!out.ok) {
         if (!isTemplateArm(doc.robot?.model) && sketchRefusal(out.error ?? '')) {

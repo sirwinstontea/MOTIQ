@@ -2,7 +2,7 @@
 //
 // Every arm primitive goes through runArm(): checked and predicted by applyArm(), then simulated or sent to the
 // bridge. The prediction is committed afterwards, overridden by whatever pose the bridge reports.
-import { activeArmModel, sketchDefersToBridge } from '../lib/activeArm';
+import { activeArmModel, isTemplateArm, jogMove, otherArmJogMessage, sketchDefersToBridge } from '../lib/activeArm';
 import env from '../lib/config';
 import template from '../skills/templates/pick_place_ur5e.json';
 import type { EnvObject } from '../skills/schema';
@@ -18,9 +18,6 @@ import {
   World,
   worldFromEnv,
 } from './arm';
-
-// The bridge refuses these. Sending them would say they are missing on the real arm.
-const BRIDGE_CANNOT_RUN = new Set(['rotate_roll', 'rotate_pitch', 'move_joints', 'move_to_pose', 'close_gripper']);
 
 let state: ArmState = initialArm();
 let world: World = worldFromEnv(template.environment.objects as EnvObject[]);
@@ -59,18 +56,15 @@ export async function runArm(
   opts: ArmOpts = defaultOpts,
 ) {
   if (typeof params.target === 'string') params = { ...params, target: resolveObject(params.target) ?? params.target };
+  const model = opts.model ?? activeArmModel();
+  // Step and joint jogs exist for the UR5e. Another arm uses named moves (home, pick, place).
+  if (send && !isTemplateArm(model) && jogMove(id)) {
+    return { ok: false, error: otherArmJogMessage(), refused: true };
+  }
   const out = applyArm(id, params, state, world, opts);
   if (!out.ok) {
-    // The sketch is the UR5e. The skill's arm, or the selected one, is checked by RoboDK.
-    const model = opts.model ?? activeArmModel();
+    // The sketch is the UR5e. A named move for another arm is checked by RoboDK.
     if (send && sketchDefersToBridge(model, out.error, true)) {
-      if (BRIDGE_CANNOT_RUN.has(id.toLowerCase())) {
-        return {
-          ok: false,
-          error: "The on-screen sketch can't check this arm. RoboDK runs this move.",
-          refused: true,
-        };
-      }
       const res = await send(id.toLowerCase(), params);
       if (!res.ok) return res;
       state = syncFromBridge(state, res);
