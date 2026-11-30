@@ -2,6 +2,7 @@
 // its primitive_sequence. Failure policies and the safety gates from the skill file are applied here.
 import { armPhysical, armSend, bridgeIsSim, devices, ping, runTool, setArmTargetReal, stopDevice } from '../devices';
 import { isTemplateArm, otherArmSimMessage, simulationRunsThisArm } from '../lib/activeArm';
+import { taughtPickIds } from './taught';
 import { armState, armWorld, detect, runArm, setWorld, syncArmFromBridge, verify } from '../robot/runtime';
 import { worldFromEnv } from '../robot/arm';
 import { verifyCheck } from './dryrun';
@@ -14,6 +15,12 @@ export type Token = { cancelled: boolean };
 export type Progress = { step: number; prim: number | null };
 
 type Res = { ok: boolean; error?: string; note?: string; refused?: boolean };
+
+function explainUnknownObject(error: string | undefined, target?: string): string | undefined {
+  if (!error || !/isn't an object the arm knows/i.test(error)) return error;
+  if (target && taughtPickIds().includes(target)) return 'Open Motiq again to use the new names.';
+  return error;
+}
 
 const wait = (ms: number, token: Token) =>
   new Promise<void>((resolve) => {
@@ -102,7 +109,7 @@ async function runSkillOn(
     // sees the object. Picks then go to the controller's taught spot, so no measured position is needed here.
     if (device === 'arm' && real) {
       const r = await runTool('arm_find', { object: target });
-      return { ok: r.ok, note: typeof r.did === 'string' ? r.did : undefined, error: r.ok ? undefined : String(r.error ?? 'not found'), refused: !!r.refused };
+      return { ok: r.ok, note: typeof r.did === 'string' ? r.did : undefined, error: r.ok ? undefined : explainUnknownObject(String(r.error ?? 'not found'), target), refused: !!r.refused };
     }
     const d = await detect(target, real);
     if (!d.ok) return { ok: false, error: d.error };
@@ -171,7 +178,7 @@ async function runSkillOn(
       return {
         ok: r.ok,
         note: typeof r.did === 'string' ? r.did : undefined,
-        error: r.ok ? undefined : String(r.error ?? r.status ?? 'failed'),
+        error: r.ok ? undefined : explainUnknownObject(String(r.error ?? r.status ?? 'failed'), step.target),
         refused: !!r.refused,
       };
     }

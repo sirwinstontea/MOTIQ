@@ -6,6 +6,7 @@ import { defaultOpts, resolveParams, type ArmOpts } from '../robot/arm';
 import { ARM_LIMITS, profiles } from '../robot/profiles';
 import template from './templates/pick_place_ur5e.json';
 import type { Device, EnvObject, Primitive, PrimitiveCall, SkillDoc, SkillStep } from './schema';
+import { taughtPickIds, taughtPlaceIds } from './taught';
 
 export * from './schema';
 
@@ -193,11 +194,13 @@ function objectName(doc: SkillDoc, id: string): string {
   return named || id.replace(/^object_/, '').replace(/_/g, ' ');
 }
 
-/** A pick or place the cell has no taught spot for. The simulation cannot invent that move. */
+/** A pick or place the cell has no taught spot for. Objects named in Settings count as taught. */
 export function untaughtTarget(doc: SkillDoc): string | null {
+  const picks = new Set([...CELL_OBJECTS, ...taughtPickIds()]);
+  const places = new Set([...CELL_DESTINATIONS, ...taughtPlaceIds()]);
   for (const step of doc.steps) {
-    if (step.action === 'PICK' && step.target && !CELL_OBJECTS.includes(step.target)) return step.target;
-    if (step.action === 'PLACE' && step.target && !CELL_DESTINATIONS.includes(step.target)) return step.target;
+    if (step.action === 'PICK' && step.target && !picks.has(step.target)) return step.target;
+    if (step.action === 'PLACE' && step.target && !places.has(step.target)) return step.target;
   }
   return null;
 }

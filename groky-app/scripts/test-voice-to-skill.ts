@@ -8,6 +8,7 @@ import { armMissingHint, armOfflineHint, armSelectNotice, cameraMissedMove, came
 import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
 import { rememberSkill } from '../src/skills/remember';
+import { rememberTaughtObjects } from '../src/skills/taught';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
@@ -441,6 +442,19 @@ check('a color without a piece name is a guess, and the named piece is not', () 
   assert.match(blocked, /Teach the red mug in Settings/);
   assert.equal(/real arm|Grok|object_red_mug|orange_screw/i.test(blocked), false);
   assert.match(physicalBlock(mug!, true, false, false) ?? '', /Teach the red mug/);
+  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable' }]);
+  try {
+    const taught = skillFromVoice({
+      id: 'taught-mug',
+      text: 'Put the red mug into the blue bucket.',
+      calls: [{ name: 'arm_pick_and_place', args: { object: 'red mug', destination: 'blue bucket' } }],
+    }, 'skill_taught_mug');
+    assert.equal(taught!.steps[1].target, 'red_mug');
+    assert.equal(taught!.steps[2].target, 'blue_bucket_01');
+    assert.equal(physicalBlock(taught!, true, true, false), null);
+  } finally {
+    rememberTaughtObjects([]);
+  }
 });
 
 check('a tap on a real arm still needs approval when full access is on', () => {

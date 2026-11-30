@@ -19,6 +19,7 @@ import { learnedSkillRunsNow, runPlacePhrase, voiceMayRun, voiceSkillBriefs } fr
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
 import { skillFromVoice, typedSkill } from '../skills/fromVoice';
 import { rememberSkill } from '../skills/remember';
+import { rememberTaughtObjects } from '../skills/taught';
 import type { VoiceCommand } from '../skills/fromVoice';
 import { generateSkill } from '../skills/generate';
 import { nameSkill } from '../skills/nameSkill';
@@ -71,6 +72,9 @@ export function useSkills() {
     robotCatalog.list().then((r) => {
       if (!r.ok) return;
       rememberActiveArm(armLabel(r.robots.find((a) => a.active)));
+    });
+    robotCatalog.listObjects().then((r) => {
+      if (r.ok) rememberTaughtObjects(r.objects);
     });
   }, []);
   const { notify } = useNotify();

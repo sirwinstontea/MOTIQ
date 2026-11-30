@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { isMotiqDesktop } from '../lib/desktopConfig';
 import { robotCatalog, robotCatalogReady, type UserObject } from '../lib/robotCatalog';
+import { rememberTaughtObjects } from '../skills/taught';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { Button } from './ui';
 
@@ -26,7 +27,9 @@ export default function ObjectsWizard() {
   useEffect(() => {
     if (!robotCatalogReady()) return;
     robotCatalog.listObjects().then((r) => {
-      if (r.ok && r.objects?.length) setRows(r.objects);
+      if (!r.ok) return;
+      rememberTaughtObjects(r.objects);
+      if (r.objects?.length) setRows(r.objects);
     });
   }, []);
 
@@ -63,7 +66,9 @@ export default function ObjectsWizard() {
     const r = await robotCatalog.registerObjects(cleaned);
     setBusy(false);
     if (r.ok) {
-      setRows(r.objects.length ? r.objects : cleaned);
+      const saved = r.objects.length ? r.objects : cleaned;
+      rememberTaughtObjects(saved);
+      setRows(saved);
       setMsg({
         text: `Saved ${r.objects.length} objects. Open Motiq again to use the new names.`,
       });

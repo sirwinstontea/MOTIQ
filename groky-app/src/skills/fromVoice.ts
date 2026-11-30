@@ -3,6 +3,7 @@
 // did. It lands in the Skills tab as a draft: tapping it runs it (simulated until an operator approves it for the
 // real robot, like every other skill).
 import { activeArmModel } from '../lib/activeArm';
+import { matchTaught } from './taught';
 import type { Icon } from './index';
 import { deviceOf, makeSkill, normalizeSkill, validateSkill } from './index';
 import template from './templates/pick_place_ur5e.json';
@@ -63,14 +64,22 @@ function resolve(ctx: Ctx, raw: unknown, kind: 'object' | 'dest'): string {
   const q = String(raw ?? '').trim().toLowerCase().replace(/^the\s+/, '');
   const base = kind === 'dest' ? DEST : PICKABLE.find((o) => o.id === TEMPLATE_OBJECT)!;
   const word = (kind === 'object' ? WORDS : CONTAINERS).find(([re]) => re.test(q))?.[1];
+  const custom = matchTaught(q, kind);
+  const exact = known.find((o) => o.id === q || o.name.toLowerCase() === q);
   const hit =
-    known.find((o) => o.id === q || o.name.toLowerCase() === q) ??
+    exact ??
     (kind === 'dest' && (!q || /\b(delivery|zone|pad|box|drop)\b/.test(q)) ? DEST : undefined) ??
     (word ? known.find((o) => o.id === word) : undefined);
   const use = (o: EnvObject) => {
     if (!ctx.objects.some((x) => x.id === o.id)) ctx.objects.push(clone(o));
     return o.id;
   };
+  if (!exact && custom) {
+    const o = clone(base);
+    o.id = custom.id;
+    o.name = custom.name;
+    return use(o);
+  }
   if (hit) {
     const namedPiece = /\b(lid|cap|tappo|coperchio|screw|vite|bolt|ring|anello|bucket|secchio|cup)\b/.test(q);
     if (word && !namedPiece) {
