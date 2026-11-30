@@ -181,6 +181,42 @@ while ss.pid_alive(child_pid) and time.time() < deadline:
 marker.unlink(missing_ok=True)
 assert not ss.pid_alive(child_pid), "child stayed up after its parent was killed"
 
+spawn_marker = HERE / ".spawn-dies-with-parent"
+spawn_helper = subprocess.Popen(
+    [sys.executable, "-c",
+     "import importlib.util, sys, time\n"
+     "from pathlib import Path\n"
+     "spec = importlib.util.spec_from_file_location('start_stack', sys.argv[1])\n"
+     "mod = importlib.util.module_from_spec(spec)\n"
+     "spec.loader.exec_module(mod)\n"
+     "child = mod.spawn('vision', [sys.executable, '-c', 'import time; time.sleep(60)'], Path('.'))\n"
+     "Path(sys.argv[2]).write_text(str(child.pid))\n"
+     "time.sleep(60)\n",
+     str(HERE / "start_stack.py"),
+     str(spawn_marker)],
+)
+for _ in range(50):
+    if spawn_marker.is_file():
+        break
+    time.sleep(0.05)
+spawned = int(spawn_marker.read_text()) if spawn_marker.is_file() else 0
+spawn_helper.kill()
+spawn_helper.wait(timeout=5)
+deadline = time.time() + 3
+while spawned and ss.pid_alive(spawned) and time.time() < deadline:
+    time.sleep(0.05)
+stayed = bool(spawned) and ss.pid_alive(spawned)
+if stayed:
+    try:
+        import os
+        import signal
+        os.kill(spawned, signal.SIGKILL)
+    except OSError:
+        pass
+spawn_marker.unlink(missing_ok=True)
+assert spawned, "spawn did not report a child"
+assert not stayed, "a service stayed up after the launcher was killed"
+
 sleeper = ss.spawn("vision", [sys.executable, "-c", "import time; time.sleep(30)"], HERE)
 assert sleeper.poll() is None
 sleeper.terminate()

@@ -354,8 +354,12 @@ def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> sub
     print(f"[stack] {name}: {' '.join(argv)}", flush=True)
     print(f"[stack] status: Starting {status_label(name)}...", flush=True)
     spawn_specs[name] = (list(argv), cwd, env)
-    # Stay in this process group so Electron can SIGTERM the whole tree (no start_new_session).
-    p = subprocess.Popen(argv, cwd=str(cwd), env=e)
+    # Stay in this process group so a SIGTERM reaches this launcher. If the launcher is
+    # killed outright, each service still gets SIGTERM (Linux parent-death signal).
+    extra: dict = {}
+    if sys.platform.startswith("linux"):
+        extra["preexec_fn"] = die_with_parent
+    p = subprocess.Popen(argv, cwd=str(cwd), env=e, **extra)
     children.append(p)
     child_names[id(p)] = name
     child_born[id(p)] = time.time()
