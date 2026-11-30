@@ -1,7 +1,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack, stackSettled } = require('../src/stackPolicy');
+const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack, stackSettled, selectedArmModel } = require('../src/stackPolicy');
 
 assert.equal(keepStatusOnUpdaterMiss('Preparing Motiq…'), 'Preparing Motiq…');
 assert.equal(keepStatusOnUpdaterMiss('Starting the camera...'), 'Starting the camera...');
@@ -32,6 +32,10 @@ assert.equal(stackSettled('Show Motion is not ready yet'), true);
 assert.equal(stackSettled('Starting Motiq…'), false);
 assert.equal(stackSettled('Starting the camera...'), false);
 assert.equal(stackSettled('Stopping…'), false);
+assert.equal(selectedArmModel('status: READY\nmodel: UFACTORY xArm5\n'), 'UFACTORY xArm5');
+assert.equal(selectedArmModel("status: 'READY'\nmodel: \"UFACTORY xArm5\"\n"), 'UFACTORY xArm5');
+assert.equal(selectedArmModel('status: BLOCKED\nmodel: UFACTORY xArm5\n'), '');
+assert.equal(selectedArmModel(''), '');
 assert.equal(holdStack('Services stopped'), false);
 
 function functionBody(src, name) {

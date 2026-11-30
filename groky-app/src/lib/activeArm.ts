@@ -1,7 +1,10 @@
 // The arm selected in the catalog. A new skill is named for that arm.
-// Until a catalog reply arrives, skills keep the template arm.
+// Until a catalog reply arrives, the desktop window's saved arm is used.
+// With neither, skills keep the template arm.
 
-let current: string | null = null;
+import { desktopEnv } from './desktopConfig';
+
+let current: string | null | undefined = undefined;
 
 export function armLabel(arm: { brand?: string; model?: string } | null | undefined): string | null {
   if (!arm) return null;
@@ -12,13 +15,19 @@ export function armLabel(arm: { brand?: string; model?: string } | null | undefi
   return text || null;
 }
 
-export function rememberActiveArm(model: string | null | undefined) {
+export function rememberActiveArm(model?: string | null) {
+  if (model === undefined) {
+    current = undefined;
+    return;
+  }
   const next = (model ?? '').trim();
   current = next || null;
 }
 
 export function activeArmModel(): string | null {
-  return current;
+  if (current !== undefined) return current;
+  const injected = desktopEnv('MOTIQ_ARM_MODEL').trim();
+  return injected || null;
 }
 
 export function armSpeedHint(): string {

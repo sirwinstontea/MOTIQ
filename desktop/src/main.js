@@ -20,7 +20,7 @@ const {
   hasTrainingPack,
   ensureTrainingPack,
 } = require('./runtime');
-const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack, stackSettled } = require('./stackPolicy');
+const { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack, stackSettled, selectedArmModel } = require('./stackPolicy');
 
 const store = new Store({ name: 'motiq-config' });
 let mainWindow = null;
@@ -318,7 +318,17 @@ function injectDesktopConfig() {
     MOTIQ_SESSION_TOKEN: sessionToken,
     MOTIQ_STATUS: statusText,
     MOTIQ_PORTS: p,
+    MOTIQ_ARM_MODEL: selectedArmFromDisk(),
   };
+}
+
+function selectedArmFromDisk() {
+  try {
+    const file = path.join(motiqRoot(), 'robot_controller', 'config', 'selection.yaml');
+    return selectedArmModel(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return '';
+  }
 }
 
 function pushConfigToRenderer() {

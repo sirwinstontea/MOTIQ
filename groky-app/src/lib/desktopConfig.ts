@@ -14,6 +14,7 @@ type DesktopCfg = Partial<{
   MOTIQ_BACKEND: string;
   MOTIQ_HAS_XAI_KEY: string;
   MOTIQ_SESSION_TOKEN: string;
+  MOTIQ_ARM_MODEL: string;
 }>;
 
 declare global {

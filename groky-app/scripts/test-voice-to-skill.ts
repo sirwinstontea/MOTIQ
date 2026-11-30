@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { isLearned } from '../src/skills/store';
-import { armLabel, armSpeedHint, isTemplateArm, rememberActiveArm, sketchDefersToBridge, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
+import { activeArmModel, armLabel, armSpeedHint, isTemplateArm, rememberActiveArm, sketchDefersToBridge, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, armSelectNotice, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
@@ -166,6 +166,18 @@ check('a saved skill names the selected arm', () => {
     assert.equal(skillFromVoice(cmd, 'skill_selected')!.robot.model, 'UFACTORY xArm5');
   } finally {
     rememberActiveArm(null);
+  }
+  assert.equal(newSkill('arm').robot.model, 'Universal Robots UR5e');
+  rememberActiveArm(undefined);
+  const holder = globalThis as { window?: { __MOTIQ_DESKTOP__?: { MOTIQ_DESKTOP?: string; MOTIQ_ARM_MODEL?: string } } };
+  const prevWindow = holder.window;
+  holder.window = { __MOTIQ_DESKTOP__: { MOTIQ_DESKTOP: '1', MOTIQ_ARM_MODEL: 'UFACTORY xArm5' } };
+  try {
+    assert.equal(activeArmModel(), 'UFACTORY xArm5');
+    assert.equal(skillFromVoice(cmd, 'skill_injected')!.robot.model, 'UFACTORY xArm5');
+  } finally {
+    rememberActiveArm(null);
+    holder.window = prevWindow;
   }
   assert.equal(newSkill('arm').robot.model, 'Universal Robots UR5e');
 });

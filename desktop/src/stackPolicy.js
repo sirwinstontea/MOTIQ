@@ -28,4 +28,21 @@ function stackSettled(status) {
     || status === 'Show Motion is not ready yet';
 }
 
-module.exports = { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack, stackSettled };
+// Model line from a READY robot-chooser selection. Empty until that file says the arm is ready.
+function selectedArmModel(text) {
+  if (!text) return '';
+  let status = '';
+  let model = '';
+  for (const line of String(text).split('\n')) {
+    const cut = line.indexOf(':');
+    if (cut < 0) continue;
+    const key = line.slice(0, cut).trim();
+    const value = line.slice(cut + 1).trim().replace(/^['"]|['"]$/g, '');
+    if (key === 'status') status = value;
+    else if (key === 'model') model = value;
+  }
+  if (status !== 'READY' || !model) return '';
+  return model;
+}
+
+module.exports = { keepStatusOnUpdaterMiss, shouldRestartStack, holdStack, stackSettled, selectedArmModel };
