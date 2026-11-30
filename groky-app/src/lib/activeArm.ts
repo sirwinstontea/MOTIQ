@@ -47,6 +47,26 @@ export function isTemplateArm(model: string | null | undefined): boolean {
   return /ur5e/i.test(name);
 }
 
+export function bridgeModelName(raw: string | null | undefined): string {
+  return (raw ?? '').replace(/\(robot_controller\)/gi, '').replace(/\s+/g, ' ').trim();
+}
+
+/** A template skill can run on the template simulation. Another arm runs only when the simulation names it. */
+export function simulationRunsThisArm(skillModel: string | null | undefined, bridgeModel: string | null | undefined): boolean {
+  if (isTemplateArm(skillModel)) return true;
+  const have = bridgeModelName(bridgeModel).toLowerCase();
+  if (!have || have.startsWith('unknown')) return true;
+  const want = (skillModel ?? '').toLowerCase();
+  const head = have.split(/[\s(]/)[0] ?? '';
+  if (head.length > 1 && want.includes(head)) return true;
+  return want.split(/\s+/).some((word) => word.length > 3 && have.includes(word));
+}
+
+export function otherArmSimMessage(skillModel: string, bridgeModel: string): string {
+  const have = bridgeModelName(bridgeModel) || 'another arm';
+  return `This simulation is the ${have}. Start RoboDK to run ${skillModel}.`;
+}
+
 // The UR5e sketch refused a pose. Another arm lets RoboDK decide.
 export function sketchRefusal(error: string): boolean {
   return /out of reach|singularity|outside its range|below the|can't reach|table limit/i.test(error);

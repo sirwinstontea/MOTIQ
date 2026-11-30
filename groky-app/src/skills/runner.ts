@@ -1,6 +1,7 @@
 // Executes a skill step by step: DETECT / VERIFY look through the camera (or the simulator), everything else runs
 // its primitive_sequence. Failure policies and the safety gates from the skill file are applied here.
-import { armPhysical, armSend, bridgeIsSim, devices, runTool, setArmTargetReal, stopDevice } from '../devices';
+import { armPhysical, armSend, bridgeIsSim, devices, ping, runTool, setArmTargetReal, stopDevice } from '../devices';
+import { isTemplateArm, otherArmSimMessage, simulationRunsThisArm } from '../lib/activeArm';
 import { armState, armWorld, detect, runArm, setWorld, syncArmFromBridge, verify } from '../robot/runtime';
 import { worldFromEnv } from '../robot/arm';
 import { verifyCheck } from './dryrun';
@@ -57,6 +58,18 @@ async function runSkillOn(
   if ((target === 'real' || target === 'robot') && !devices[device].url)
     return { ok: false, state: 'failed', error: armMissingHint(isMotiqDesktop()), results: [] };
   const real = target === 'sim' ? false : !!devices[device].url;
+  if (real && device === 'arm' && !isTemplateArm(doc.robot?.model)) {
+    const health = await ping('arm');
+    const reported = String((health.info as { model?: string } | undefined)?.model ?? '');
+    if (reported && !simulationRunsThisArm(doc.robot?.model, reported)) {
+      return {
+        ok: false,
+        state: 'failed',
+        error: otherArmSimMessage(doc.robot?.model ?? 'this arm', reported),
+        results: [],
+      };
+    }
+  }
   // 'robot' = the physical arm: the real-robot approval applies even though the bridge runs SIM=1
   const blocked = physicalBlock(doc, real, real && bridgeIsSim(device) && target !== 'robot', skipFileApproval);
   if (blocked) return { ok: false, state: 'failed', error: blocked, results: [] };

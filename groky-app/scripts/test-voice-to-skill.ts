@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { isLearned } from '../src/skills/store';
-import { activeArmModel, armLabel, armSpeedHint, isTemplateArm, rememberActiveArm, sketchDefersToBridge, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
+import { activeArmModel, armLabel, armSpeedHint, isTemplateArm, otherArmSimMessage, rememberActiveArm, simulationRunsThisArm, sketchDefersToBridge, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, armSelectNotice, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
@@ -180,6 +180,13 @@ check('a saved skill names the selected arm', () => {
     holder.window = prevWindow;
   }
   assert.equal(newSkill('arm').robot.model, 'Universal Robots UR5e');
+  assert.equal(simulationRunsThisArm('Universal Robots UR5e', 'UR5e (robot_controller)'), true);
+  assert.equal(simulationRunsThisArm('UFACTORY xArm5', 'UR5e (robot_controller)'), false);
+  assert.equal(simulationRunsThisArm('UFACTORY xArm5', 'xArm5 (robot_controller)'), true);
+  assert.equal(simulationRunsThisArm('KUKA KR 6', 'KR 6 (robot_controller)'), true);
+  assert.equal(simulationRunsThisArm('UFACTORY xArm5', ''), true);
+  assert.match(otherArmSimMessage('UFACTORY xArm5', 'UR5e (robot_controller)'), /UR5e/);
+  assert.equal(/robot_controller|python/i.test(otherArmSimMessage('UFACTORY xArm5', 'UR5e (robot_controller)')), false);
 });
 
 check('another arm is not refused by the UR5e sketch', () => {
