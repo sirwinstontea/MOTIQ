@@ -1,5 +1,7 @@
 """Teach and vision come back after a crash. Controller and bridge stop the stack."""
 import importlib.util
+import os
+import signal
 import subprocess
 import sys
 import time
@@ -233,5 +235,49 @@ for child in list(ss.children):
     if child.poll() is None:
         child.kill()
         child.wait(timeout=5)
+
+if sys.platform.startswith("linux"):
+    app_marker = HERE / ".app-death-pids"
+    electron = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time\n"
+         "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3]])\n"
+         "time.sleep(60)\n",
+         "import importlib.util, os, subprocess, sys, time\n"
+         "from pathlib import Path\n"
+         "spec = importlib.util.spec_from_file_location('start_stack', sys.argv[1])\n"
+         "mod = importlib.util.module_from_spec(spec)\n"
+         "spec.loader.exec_module(mod)\n"
+         "mod.die_with_parent()\n"
+         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], preexec_fn=mod.die_with_parent)\n"
+         "Path(sys.argv[2]).write_text(f'{os.getpid()}\\n{child.pid}\\n')\n"
+         "time.sleep(60)\n",
+         str(HERE / "start_stack.py"),
+         str(app_marker)],
+    )
+    for _ in range(50):
+        if app_marker.is_file():
+            break
+        time.sleep(0.05)
+    lines = app_marker.read_text().split() if app_marker.is_file() else []
+    launcher_pid = int(lines[0]) if lines else 0
+    service_pid = int(lines[1]) if len(lines) > 1 else 0
+    electron.kill()
+    electron.wait(timeout=5)
+    deadline = time.time() + 3
+    while time.time() < deadline and ((launcher_pid and ss.pid_alive(launcher_pid)) or (service_pid and ss.pid_alive(service_pid))):
+        time.sleep(0.05)
+    launcher_stayed = bool(launcher_pid) and ss.pid_alive(launcher_pid)
+    service_stayed = bool(service_pid) and ss.pid_alive(service_pid)
+    for pid in (launcher_pid, service_pid):
+        if pid and ss.pid_alive(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    app_marker.unlink(missing_ok=True)
+    assert launcher_pid and service_pid, "the app did not report its launcher"
+    assert not launcher_stayed, "the launcher stayed up after the app was killed"
+    assert not service_stayed, "a service stayed up after the app was killed"
 
 print("stack children ok")

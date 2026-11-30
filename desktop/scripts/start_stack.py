@@ -388,6 +388,8 @@ def cleanup(*_args):
 
 
 def main() -> int:
+    # Motiq is the parent. If the app is killed, this process still gets SIGTERM and stops the services.
+    die_with_parent()
     key = os.environ.get("BRIDGE_KEY", "").strip()
     if len(key) < 8:
         print("error: set BRIDGE_KEY to 8+ characters", file=sys.stderr)
