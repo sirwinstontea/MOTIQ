@@ -98,6 +98,31 @@ check('a put-in sentence becomes a pick and place skill', () => {
   assert.equal(validateSkill(doc!).errors.length, 0);
 });
 
+check('a camera put sentence beats a rewritten task', () => {
+  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable', spot: 'free', grasp_m: [-0.62, 0.32, 0.0575] }]);
+  const summary = [
+    "The task (Grok's reading of the YOLO report):",
+    'Put the orange screw into the blue bucket.',
+    '',
+    'YOLO report:',
+    'Put the Red mug into the blue object.',
+    'Objects in the scene: red object, blue object.',
+  ].join('\n');
+  const cmd = goalToVoiceCommand(summary);
+  assert.ok(cmd);
+  assert.equal(cmd!.calls[0].args.object, 'Red mug');
+  assert.equal(cmd!.calls[0].args.destination, 'blue object');
+  const doc = skillFromVoice(cmd!, 'skill_camera_sentence');
+  assert.equal(doc?.steps.find((s) => s.action === 'PICK')?.target, 'red_mug');
+  const spoken = [
+    summary,
+    'Their goal for this demonstration: "Put the white lid on the delivery zone."',
+  ].join('\n');
+  const goal = goalToVoiceCommand(spoken);
+  assert.equal(goal?.calls[0].args.object, 'white lid');
+  rememberTaughtObjects([]);
+});
+
 check('a teach summary uses the quoted goal, not the YOLO report', () => {
   const summary = [
     'The task (Grok\'s reading of the YOLO report):',

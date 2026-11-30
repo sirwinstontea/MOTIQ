@@ -64,6 +64,19 @@ finally:
 assert summary.startswith("Put the Red mug into the blue object.")
 assert "closest of these" not in summary
 assert "keeps that name" in summary
+class _Boom:
+    def chat_json(self, *_a, **_k):
+        raise AssertionError("rewrite")
+assert teach_server.task_line(
+    [token("move", [obj("target", "red", "object"), obj("dest", "blue", "object")])],
+    _Boom(),
+    summary,
+    lambda *_a: None,
+) is None
+assert teach_server.learning_summary(summary, None) == summary
+assert teach_server.learning_summary(summary, "Put the orange screw into the blue bucket.").startswith(
+    "The task (Grok's reading of the YOLO report):"
+)
 assert teach_server.seen_task([token("unknown", [])]) == ""
 assert teach_server.camera_missed_move([move]) is False
 assert teach_server.camera_missed_move([token("unknown", [])]) is True

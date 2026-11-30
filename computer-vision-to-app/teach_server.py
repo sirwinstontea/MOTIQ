@@ -181,6 +181,19 @@ def seen_task(tokens) -> str:
     return ""
 
 
+def task_line(tokens, grok, report: str, log) -> str | None:
+    """A camera put-sentence is already the task. A model rewrite is only for a missed move."""
+    if seen_task(tokens):
+        return None
+    return cv_teach.rewrite(grok, report, log=log)
+
+
+def learning_summary(report: str, task: str | None) -> str:
+    if not task:
+        return report
+    return f"The task (Grok's reading of the YOLO report):\n{task}\n\nYOLO report:\n{report}"
+
+
 def summarize(vt: VideoTokens) -> str:
     """Plain-language version of the tokens, the same shape the app's Learn-from-camera summary uses."""
     lines = []
@@ -345,8 +358,8 @@ class Handler(BaseHTTPRequestHandler):
             vt = cv_teach.analyze(path, GROK, goal, log=log)
             vt.video = None  # temp path, meaningless to the app
             report = summarize(vt)
-            task = cv_teach.rewrite(GROK, report, log=log)
-            summary = f"The task (Grok's reading of the YOLO report):\n{task}\n\nYOLO report:\n{report}" if task else report
+            task = task_line(vt.tokens, GROK, report, log)
+            summary = learning_summary(report, task)
             self._send(200, {"ok": True, "mock": GROK.is_mock, "summary": summary,
                              "tokens": json.loads(vt.model_dump_json())})
         except Exception as e:  # report, don't crash the server

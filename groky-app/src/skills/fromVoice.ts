@@ -220,25 +220,36 @@ function clip(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
 
+function commandFrom(source: string, sentence?: string): VoiceCommand | null {
+  const match = source.match(PICK_THEN_PUT) || source.match(PUT);
+  if (!match) return null;
+  const object = clip(match[1]);
+  const destination = clip(match[2]);
+  if (!object || !destination || object.length > 80 || destination.length > 80) return null;
+  return {
+    id: 'goal',
+    text: clip(sentence || match[0]),
+    calls: [{ name: 'arm_pick_and_place', args: { object, destination } }],
+  };
+}
+
 // A demonstration goal or a spoken "put X in Y" becomes the same tool call a voice session would have run.
-// Used when Grok is unavailable, so a clear task still becomes a skill on this computer.
+// The person's quoted goal wins. Otherwise the camera's put sentence wins over a rewritten task.
 export function goalToVoiceCommand(text: string): VoiceCommand | null {
   const quoted = text.match(/their goal for this demonstration:\s*"([^"]+)"/i);
-  const sources = [quoted?.[1], text].filter((s): s is string => !!s && s.trim().length > 0);
-  for (const source of sources) {
-    const match = source.match(PICK_THEN_PUT) || source.match(PUT);
-    if (!match) continue;
-    const object = clip(match[1]);
-    const destination = clip(match[2]);
-    if (!object || !destination || object.length > 80 || destination.length > 80) continue;
-    const sentence = clip(quoted?.[1] || match[0]);
-    return {
-      id: 'goal',
-      text: sentence,
-      calls: [{ name: 'arm_pick_and_place', args: { object, destination } }],
-    };
+  if (quoted?.[1]) {
+    const fromGoal = commandFrom(quoted[1], quoted[1]);
+    if (fromGoal) return fromGoal;
   }
-  return null;
+  const report = text.split(/\nYOLO report:\n/i)[1];
+  if (report) {
+    const line = report.split('\n').map((s) => s.trim()).find((s) => /^put the /i.test(s));
+    if (line) {
+      const fromCamera = commandFrom(line);
+      if (fromCamera) return fromCamera;
+    }
+  }
+  return commandFrom(text);
 }
 
 /** A typed task with no voice key. Null when the sentence is not a clear pick and place. */
