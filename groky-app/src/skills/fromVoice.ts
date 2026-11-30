@@ -2,6 +2,7 @@
 // Built straight from the tool calls that actually ran (no extra Grok call), so the skill is exactly what the robot
 // did. It lands in the Skills tab as a draft: tapping it runs it (simulated until an operator approves it for the
 // real robot, like every other skill).
+import { activeArmModel } from '../lib/activeArm';
 import type { Icon } from './index';
 import { deviceOf, makeSkill, normalizeSkill, validateSkill } from './index';
 import template from './templates/pick_place_ur5e.json';
@@ -165,7 +166,7 @@ export function skillFromVoice(cmd: VoiceCommand, skillId: string, robotModel?: 
     steps,
     goal: text,
     objects: device === 'arm' ? ctx.objects : [],
-    robotModel: robotModel ?? undefined,
+    robotModel: (robotModel ?? activeArmModel()) ?? undefined,
   });
   doc.skill.source = { type: 'voice', prompt: text, signature: voiceSignature(mine) };
   doc.intent.natural_language_instruction = text;

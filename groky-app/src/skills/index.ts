@@ -1,6 +1,7 @@
 // Skills in the MOTIQ skill format (see schema.ts and templates/pick_place_ur5e.json).
 import { Ionicons } from '@expo/vector-icons';
 import env from '../lib/config';
+import { activeArmModel } from '../lib/activeArm';
 import { defaultOpts, resolveParams, type ArmOpts } from '../robot/arm';
 import { ARM_LIMITS, profiles } from '../robot/profiles';
 import template from './templates/pick_place_ur5e.json';
@@ -33,7 +34,7 @@ export const isLookStep = (s: SkillStep) => s.action === 'DETECT' || s.action ==
 
 // ---------- reading a skill ----------
 
-// MOTIQ drives one robot: the UR5e arm.
+// MOTIQ drives the selected arm. The template numbers are the UR5e cell; another arm is checked in RoboDK.
 export function deviceOf(_doc: Pick<SkillDoc, 'robot'>): Device {
   return 'arm';
 }
@@ -367,7 +368,15 @@ export function makeSkill(m: Make): SkillDoc {
 }
 
 export function newSkill(device: Device): SkillDoc {
-  const doc = makeSkill({ id: newSkillId(), name: '', description: '', device, icon: skillIcons[0], steps: [] });
+  const doc = makeSkill({
+    id: newSkillId(),
+    name: '',
+    description: '',
+    device,
+    icon: skillIcons[0],
+    steps: [],
+    robotModel: device === 'arm' ? activeArmModel() ?? undefined : undefined,
+  });
   if (device === 'arm') doc.environment.objects = clone(template.environment.objects) as EnvObject[];
   return doc;
 }

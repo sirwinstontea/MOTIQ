@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { isLearned } from '../src/skills/store';
-import { armLabel, armSpeedHint, isTemplateArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
+import { armLabel, armSpeedHint, isTemplateArm, rememberActiveArm, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
 import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
@@ -11,7 +11,7 @@ import { rememberSkill } from '../src/skills/remember';
 import { armMotionHeaders, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
-import { makeSkill, physicalBlock, validateSkill } from '../src/skills/index';
+import { makeSkill, newSkill, physicalBlock, validateSkill } from '../src/skills/index';
 import { armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
 
 let failed = 0;
@@ -158,6 +158,14 @@ check('a saved skill names the selected arm', () => {
   assert.equal(named!.robot.device, 'arm');
   const fallback = skillFromVoice(cmd, 'skill_ur_default');
   assert.equal(fallback!.robot.model, 'Universal Robots UR5e');
+  rememberActiveArm('UFACTORY xArm5');
+  try {
+    assert.equal(newSkill('arm').robot.model, 'UFACTORY xArm5');
+    assert.equal(skillFromVoice(cmd, 'skill_selected')!.robot.model, 'UFACTORY xArm5');
+  } finally {
+    rememberActiveArm(null);
+  }
+  assert.equal(newSkill('arm').robot.model, 'Universal Robots UR5e');
 });
 
 check('another arm is not refused by the UR5e sketch', () => {
