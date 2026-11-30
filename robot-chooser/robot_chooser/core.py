@@ -602,6 +602,16 @@ class Chooser:
             unknown_ws = set(new.workspace_overrides) - {r.id for r in cat.robots}
             if unknown_ws:
                 raise ChooserError("UNKNOWN_ROBOT", f"workspace_overrides for unknown robots: {sorted(unknown_ws)}", 404)
+            # A setup that already runs must not be replaced by one the controller would refuse to start.
+            current = self.evaluate(cat, hw)
+            preview = self.evaluate(cat, new)
+            if current["status"] == "READY" and preview["status"] != "READY":
+                codes = {b["code"] for b in preview["blockers"]}
+                if "MODEL_FILE_MISSING" in codes:
+                    msg = "This arm needs a RoboDK file before that simulation can be used."
+                else:
+                    msg = "That setup is not ready yet."
+                raise ChooserError("NOT_READY", msg, 422)
             return self._commit(cat, new)
 
     # ---------------------------------------------------------------- components (any hardware)

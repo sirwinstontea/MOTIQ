@@ -16,6 +16,7 @@ import {
 import env from '../lib/config';
 import { armLabel, rememberActiveArm } from '../lib/activeArm';
 import { armSelectNotice, restartDesktopServices } from '../lib/desktopConfig';
+import { armCanBeSelected, armStatusLabel } from '../lib/robotCatalog';
 import {
   fetchChooserState,
   getChooserUrl,
@@ -116,6 +117,11 @@ export default function Settings({ open, onClose }: Props) {
     setMsg(null);
     setErr(null);
     try {
+      const row = state?.catalog?.find((r) => r.id === id);
+      if (row && !armCanBeSelected(row.status)) {
+        setMsg(isMotiqDesktop() ? armStatusLabel(true, row.status) : `${row.model} is not ready yet.`);
+        return;
+      }
       const st = await selectChooserRobot(id);
       setState(st);
       const ready = st.report?.status === 'READY';

@@ -139,6 +139,11 @@ export function catalogNotice(desktop: boolean, message: string): string {
 }
 
 /** Pill text on the arm list. Desktop does not show the catalog's internal status words. */
+/** Only a Ready catalog row may be selected. Selecting a blocked arm would replace the running one. */
+export function armCanBeSelected(status: string): boolean {
+  return status === 'Ready';
+}
+
 export function armStatusLabel(desktop: boolean, status: string): string {
   if (!desktop) return status;
   if (status === 'Ready') return 'Ready';

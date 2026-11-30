@@ -14,7 +14,7 @@ import { checkHardware } from '../src/skills/hardware';
 import { armOpts, makeSkill, newSkill, physicalBlock, validateSkill } from '../src/skills/index';
 import { worldFromEnv } from '../src/robot/arm';
 import { resetArm, runArm, setWorld } from '../src/robot/runtime';
-import { armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
+import { armCanBeSelected, armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
 
 let failed = 0;
 const check = (name: string, fn: () => void) => {
@@ -378,6 +378,9 @@ check('desktop arm notices do not name the bridge', () => {
   assert.equal(armStatusLabel(true, 'Config incomplete'), 'Needs a check');
   assert.equal(armStatusLabel(true, 'Model missing'), 'Needs a RoboDK file');
   assert.equal(armStatusLabel(true, 'Ready'), 'Ready');
+  assert.equal(armCanBeSelected('Ready'), true);
+  assert.equal(armCanBeSelected('Model missing'), false);
+  assert.equal(armCanBeSelected('Config incomplete'), false);
   assert.equal(armStatusLabel(false, 'Config incomplete'), 'Config incomplete');
 });
 

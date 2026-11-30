@@ -62,6 +62,20 @@ def test_switch_to_unconfigured_robot_and_back_never_mixes_configs(ch, repo):  #
     assert _y(cfg / "selection.yaml")["selection_version"] == v1 + 2
 
 
+def test_backend_change_that_blocks_keeps_the_running_arm(ch, repo):
+    cfg = repo / "robot_controller" / "config"
+    assert _y(cfg / "selection.yaml")["status"] == "READY"
+    (repo / "robot_controller" / "stations" / "UR5e.robot").unlink()
+    with pytest.raises(ChooserError) as e:
+        ch.update_hardware({"backend": "robodk_sim"})
+    assert e.value.code == "NOT_READY"
+    assert "RoboDK file" in e.value.message
+    assert "robot_controller" not in e.value.message
+    assert _y(cfg / "selection.yaml")["status"] == "READY"
+    assert _y(cfg / "robot.yaml")["model"] == "UR5e"
+    assert _y(repo / "robot-chooser" / "hardware.yaml")["backend"] == "mock"
+
+
 def test_xarm5_without_model_file_is_blocked_on_robodk_sim(ch, repo):  # A05, A17
     ch.update_hardware({"backend": "robodk_sim"})
     s = ch.select("ufactory_xarm5")

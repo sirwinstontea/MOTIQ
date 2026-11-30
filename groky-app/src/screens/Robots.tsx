@@ -10,7 +10,7 @@ import { ago } from '../lib/time';
 import env from '../lib/config';
 import { armLabel, armSpeedHint, rememberActiveArm } from '../lib/activeArm';
 import { armMissingHint, armSelectNotice, isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
-import { ARM_ID_RE, CatalogArm, NewArm, armStatusLabel, catalogNotice, importArmBody, importFailureNotice, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
+import { ARM_ID_RE, CatalogArm, NewArm, armCanBeSelected, armStatusLabel, catalogNotice, importArmBody, importFailureNotice, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
 
 type ToolLine = Extract<Line, { kind: 'tool' }>;
 
@@ -121,6 +121,13 @@ function ArmCatalog() {
 
   const select = async (a: CatalogArm) => {
     Haptics.selectionAsync();
+    if (!armCanBeSelected(a.status)) {
+      setMsg({
+        text: isMotiqDesktop() ? armStatusLabel(true, a.status) : `${a.model} is not ready yet.`,
+        bad: true,
+      });
+      return;
+    }
     setBusy(a.id);
     const r = await robotCatalog.select(a.id);
     setBusy(null);
