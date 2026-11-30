@@ -1,6 +1,7 @@
 """A tracked move names the object and the place. No model weights."""
 from types import SimpleNamespace
 
+import cv_teach
 import teach_server
 
 
@@ -32,6 +33,22 @@ try:
     assert teach_server.seen_task([both]) == "Put the Blue cup into the blue object."
 finally:
     teach_server.user_object_rows = original
+late = cv_teach.Track("object", "red")
+late.seen = [(1.0, 0.67, 0.52, (0.6, 0.4, 0.1, 0.1)), (2.0, 0.67, 0.52, (0.6, 0.4, 0.1, 0.1)), (2.5, 0.67, 0.52, (0.6, 0.4, 0.1, 0.1))]
+assert late.placed(3.0) is True
+assert late.moved() is False
+early = cv_teach.Track("object", "blue")
+early.seen = [(0.0, 0.84, 0.5, (0.7, 0.3, 0.1, 0.3)), (2.5, 0.84, 0.5, (0.7, 0.3, 0.1, 0.3))]
+assert early.placed(3.0) is False
+import cv_detect_once
+assert cv_detect_once._arrived({
+    "object|blue": {"seen": early.seen},
+    "object|red": {"seen": late.seen},
+}) is True
+assert cv_detect_once._moved({
+    "object|blue": {"seen": early.seen},
+    "object|red": {"seen": late.seen},
+}) is False
 assert teach_server.seen_task([token("unknown", [])]) == ""
 assert teach_server.camera_missed_move([move]) is False
 assert teach_server.camera_missed_move([token("unknown", [])]) is True

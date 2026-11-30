@@ -160,6 +160,12 @@ class Track:
         (x0, y0), (x1, y1) = self.first, self.last
         return ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 > MOVE
 
+    def placed(self, duration: float) -> bool:
+        """Missing from the opening and still in frame at the end: it was put down during the video."""
+        if len(self.seen) < 2 or duration <= 0:
+            return False
+        return self.seen[0][0] >= 0.5 and self.seen[-1][0] >= duration - 0.75
+
     def started_moving(self) -> float:
         x0, y0 = self.first
         for t, x, y, _ in self.seen:
@@ -403,8 +409,11 @@ def analyze(video: Path, grok, goal: Optional[str] = None, log: Log = lambda k, 
     # flickers are not objects: seen in at least 3 frames or 10% of them
     min_seen = max(3, round(len(files) * 0.1))
     objs = [t for t in tracks.values() if len(t.seen) >= min_seen]
-    movers = sorted((t for t in objs if t.moved()), key=lambda t: t.started_moving())
-    still = [t for t in objs if not t.moved()]
+    def changed(track: Track) -> bool:
+        return track.moved() or track.placed(duration)
+
+    movers = sorted((t for t in objs if changed(t)), key=lambda t: t.started_moving())
+    still = [t for t in objs if not changed(t)]
     log("cv", f"{len(files)} frames, {hands} with a hand, objects: "
               + (", ".join(f"{(t.color + ' ') if t.color else ''}{t.label}{' (moved)' if t in movers else ''}"
                            for t in objs) or "none"))

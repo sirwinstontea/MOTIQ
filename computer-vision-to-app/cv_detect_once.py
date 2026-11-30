@@ -41,6 +41,28 @@ def _moved(tracks: dict) -> bool:
     return False
 
 
+def _arrived(tracks: dict) -> bool:
+    """A flat block that is missing from the opening frames and present at the end was put down.
+
+    Two samples a second can miss the travel of a one-second move, so the block
+    only shows up at the place it was put. That is still the demonstration.
+    """
+    end = 0.0
+    for raw in tracks.values():
+        seen = raw.get("seen") or []
+        if seen:
+            end = max(end, float(seen[-1][0]))
+    if end <= 0:
+        return False
+    for raw in tracks.values():
+        seen = raw.get("seen") or []
+        if len(seen) < 2:
+            continue
+        if float(seen[0][0]) >= 0.5 and float(seen[-1][0]) >= end - 0.6:
+            return True
+    return False
+
+
 def main() -> int:
     install_child_reaper()
     frames = json.loads(sys.stdin.read() or "[]")
@@ -51,7 +73,7 @@ def main() -> int:
         if img is None:
             continue
         color_hands = _add(color_tracks, color_hands, i, color_blobs(img))
-    if _moved(color_tracks):
+    if _moved(color_tracks) or _arrived(color_tracks):
         json.dump({"hands": color_hands, "tracks": color_tracks, "detector": "color"}, sys.stdout)
         return 0
 
