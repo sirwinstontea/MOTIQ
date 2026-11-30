@@ -9,7 +9,7 @@ import { fullAccess, setFullAccess } from '../src/lib/fullAccess';
 import env from '../src/lib/config';
 import { rememberSkill } from '../src/skills/remember';
 import { rememberTaughtObjects } from '../src/skills/taught';
-import { armMotionHeaders, draftAfterSave, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
+import { armMotionHeaders, draftAfterSave, learnedSkillRunsNow, onDeviceSimHint, runPlacePhrase, showCellCards, simPlaceName, simRunLabel, simFromHealth, simulationFromStatus, simulationSkipsApproval, skillsOnPage, stackIsSimulation, visibleCameras, voiceMayRun, voiceSkillBriefs } from '../src/lib/simStack';
 import { dryRun } from '../src/skills/dryrun';
 import { checkHardware } from '../src/skills/hardware';
 import { armOpts, makeSkill, newSkill, physicalBlock, realArmProblems, validateSkill } from '../src/skills/index';
@@ -192,6 +192,15 @@ check('simulation runs a learned skill without a yes; a real arm does not', () =
   assert.equal(simFromHealth({ simulation: false, physical_arm: { sim: false } }), false);
   assert.equal(simFromHealth({ physical_arm: { sim: true } }), true);
   assert.equal(simFromHealth({}), undefined);
+  // The Skills card used to read only physical_arm.sim, which is false here, and then offered the on-screen sketch.
+  assert.equal(mockHealth.physical_arm.sim, false);
+  assert.equal(simulationFromStatus(mockHealth, ''), true);
+  assert.equal(simulationFromStatus(mockHealth, 'mock'), true);
+  assert.equal(simulationFromStatus({ simulation: false, physical_arm: { sim: false } }, 'mock'), false);
+  assert.equal(simulationFromStatus(undefined, 'mock'), true);
+  assert.equal(simulationFromStatus(undefined, 'robodk_sim'), true);
+  assert.equal(simulationFromStatus(undefined, ''), false);
+  assert.equal(simulationFromStatus({ physical_arm: { sim: true } }, ''), true);
 });
 
 check('a desktop simulation asks the bridge to refuse a physical arm', () => {

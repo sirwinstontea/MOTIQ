@@ -13,7 +13,7 @@ import { armSimKnown, bridgeRealArm, devices } from '../devices';
 import { useDevices } from '../hooks/useDevices';
 import { armMissingHint, armOfflineHint, desktopBackend, isMotiqDesktop } from '../lib/desktopConfig';
 import { useFullAccess } from '../lib/fullAccess';
-import { draftAfterSave, learnedSkillRunsNow, onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel, simulationSkipsApproval, skillsOnPage } from '../lib/simStack';
+import { draftAfterSave, learnedSkillRunsNow, onDeviceSimHint, onDeviceSimLabel, showCellCards, simPlaceName, simRunLabel, simulationFromStatus, simulationSkipsApproval, skillsOnPage } from '../lib/simStack';
 import { confirmAction } from '../lib/confirm';
 import { ago } from '../lib/time';
 import { isLearned } from '../skills/store';
@@ -264,8 +264,11 @@ function Card({ skill, skills, onEdit, onDuplicate }: CardProps) {
   const backend = desktopBackend();
   const real = !!devices[device].url;
   const offline = ready && status[device].state === 'offline';
-  // physical_arm.sim is true for every desktop simulation, including Mock. The backend says which one.
-  const bridgeSim = (status[device].info as { physical_arm?: { sim?: boolean } } | undefined)?.physical_arm?.sim === true;
+  // Controller simulation counts even when the UR driver reports sim false. Mock stays Mock via the backend.
+  const bridgeSim = simulationFromStatus(
+    status[device].info as { simulation?: boolean; physical_arm?: { sim?: boolean } } | undefined,
+    desktop ? backend : '',
+  );
   const place = desktop ? simPlaceName(backend, bridgeSim) : bridgeSim ? 'RoboDK' : 'real arm';
   const roboDK = place === 'RoboDK';
   const st = skills.stats[id];

@@ -141,3 +141,12 @@ export function simFromHealth(health: {
   if (typeof health.simulation === 'boolean') return health.simulation;
   return undefined;
 }
+
+/** Skills Run. A controller in simulation is one tap on the bridge, even when the UR driver says sim is false.
+ *  Before health, a desktop mock or RoboDK backend is still that one tap. An unknown bridge stays a chooser. */
+export function simulationFromStatus(
+  health: { simulation?: boolean; physical_arm?: { sim?: boolean } } | null | undefined,
+  backend: string,
+): boolean {
+  return stackIsSimulation(simFromHealth(health), backend);
+}
