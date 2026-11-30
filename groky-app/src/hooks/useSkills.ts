@@ -19,7 +19,7 @@ import { learnedSkillRunsNow, runPlacePhrase, voiceMayRun, voiceSkillBriefs } fr
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
 import { skillFromVoice, typedSkill } from '../skills/fromVoice';
 import { rememberSkill } from '../skills/remember';
-import { rememberTaughtObjects } from '../skills/taught';
+import { loadTaughtFromCatalog, rememberTaughtObjects } from '../skills/taught';
 import type { VoiceCommand } from '../skills/fromVoice';
 import { generateSkill } from '../skills/generate';
 import { nameSkill } from '../skills/nameSkill';
@@ -205,22 +205,25 @@ export function useSkills() {
         setCustom((prev) => prev.filter((s) => s.skill.id !== id));
       };
       if (cmd.skip) return drop();
-      const doc = skillFromVoice(cmd, id, activeArmModel());
-      if (!doc) return;
-      if (findDuplicate(doc, skillsRef.current)) return drop();
-      const isNew = !skillsRef.current.some((s) => s.skill.id === id);
-      setCustom((prev) =>
-        prev.some((s) => s.skill.id === id)
-          ? prev.map((s) =>
-              s.skill.id === id
-                ? { ...doc, skill: { ...doc.skill, created_at: s.skill.created_at, name: aiNames.current[id] ?? doc.skill.name } }
-                : s,
-            )
-          : [...prev, doc],
-      );
-      giveName(doc, cmd.text);
-      if (isNew)
-        notify({ kind: 'ok', title: 'Saved to Skills', body: `"${doc.skill.name}": tap it in the Skills tab to run it again`, silent: true });
+      void (async () => {
+        await loadTaughtFromCatalog();
+        const doc = skillFromVoice(cmd, id, activeArmModel());
+        if (!doc) return;
+        if (findDuplicate(doc, skillsRef.current)) return drop();
+        const isNew = !skillsRef.current.some((s) => s.skill.id === id);
+        setCustom((prev) =>
+          prev.some((s) => s.skill.id === id)
+            ? prev.map((s) =>
+                s.skill.id === id
+                  ? { ...doc, skill: { ...doc.skill, created_at: s.skill.created_at, name: aiNames.current[id] ?? doc.skill.name } }
+                  : s,
+              )
+            : [...prev, doc],
+        );
+        giveName(doc, cmd.text);
+        if (isNew)
+          notify({ kind: 'ok', title: 'Saved to Skills', body: `"${doc.skill.name}": tap it in the Skills tab to run it again`, silent: true });
+      })();
     },
     [notify, giveName],
   );
@@ -336,30 +339,33 @@ export function useSkills() {
   // No voice key: a clear "put X in Y" still becomes a skill and runs in simulation.
   const runTyped = useCallback(
     (text: string) => {
-      const drafted = typedSkill(text, activeArmModel());
-      if (!drafted) {
+      void (async () => {
+        await loadTaughtFromCatalog();
+        const drafted = typedSkill(text, activeArmModel());
+        if (!drafted) {
+          notify({
+            kind: 'bad',
+            title: voiceKeyMissingHint(isMotiqDesktop()),
+            body: 'A clear task still runs. Try: put the orange screw in the blue bucket.',
+          });
+          return;
+        }
+        const next = touched({ ...drafted, app: { ...drafted.app, builtin: false } });
+        const dup = save(next);
+        const saved = dup ?? next;
+        if (!dup) {
+          skillsRef.current = [...skillsRef.current.filter((s) => s.skill.id !== saved.skill.id), saved];
+        }
+        if (learnedSkillRunsNow(armSimKnown(), desktopBackend(), devices.arm.url ?? '')) {
+          void start(saved.skill.id, 'tap');
+          return;
+        }
         notify({
-          kind: 'bad',
-          title: voiceKeyMissingHint(isMotiqDesktop()),
-          body: 'A clear task still runs. Try: put the orange screw in the blue bucket.',
+          kind: 'ok',
+          title: `Saved "${saved.skill.name}"`,
+          body: 'The real arm moves only after you approve it.',
         });
-        return;
-      }
-      const next = touched({ ...drafted, app: { ...drafted.app, builtin: false } });
-      const dup = save(next);
-      const saved = dup ?? next;
-      if (!dup) {
-        skillsRef.current = [...skillsRef.current.filter((s) => s.skill.id !== saved.skill.id), saved];
-      }
-      if (learnedSkillRunsNow(armSimKnown(), desktopBackend(), devices.arm.url ?? '')) {
-        void start(saved.skill.id, 'tap');
-        return;
-      }
-      notify({
-        kind: 'ok',
-        title: `Saved "${saved.skill.name}"`,
-        body: 'The real arm moves only after you approve it.',
-      });
+      })();
     },
     [notify, save, start],
   );

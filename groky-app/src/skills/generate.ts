@@ -23,7 +23,7 @@ import {
 import template from './templates/pick_place_ur5e.json';
 import { activeArmModel } from '../lib/activeArm';
 import { goalToVoiceCommand, skillFromVoice } from './fromVoice';
-import { taughtObjects, taughtPickIds, taughtPlaceIds } from './taught';
+import { loadTaughtFromCatalog, taughtObjects, taughtPickIds, taughtPlaceIds } from './taught';
 import type { Device, EnvObject, PrimitiveCall, SkillDoc, SkillStep } from './schema';
 
 const MODEL = process.env.EXPO_PUBLIC_GROK_SKILL_MODEL || env.visionModel;
@@ -449,6 +449,7 @@ async function generateWithGrok(prompt: string, current: SkillDoc | undefined, r
 
 // current = the editor's draft; if it already has steps, Grok refines it instead of starting over
 export async function generateSkill(prompt: string, current?: SkillDoc): Promise<Generated> {
+  await loadTaughtFromCatalog();
   const refine = !!current?.steps.length;
   const id = current?.skill.id || newSkillId();
   if (!refine) {

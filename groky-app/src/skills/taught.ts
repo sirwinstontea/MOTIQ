@@ -1,3 +1,5 @@
+import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
+
 /** Objects the user named in Settings. The cell's demo pieces stay available without this list. */
 
 export type TaughtObject = {
@@ -68,4 +70,11 @@ export function matchTaughtColor(query: string, kind: 'object' | 'dest'): Taught
     found.push(obj);
   }
   return found.length === 1 ? found[0] : undefined;
+}
+
+/** Read Settings again so a skill drafted at startup uses objects saved a moment ago. */
+export async function loadTaughtFromCatalog(): Promise<void> {
+  if (!robotCatalogReady()) return;
+  const listed = await robotCatalog.listObjects();
+  if (listed.ok) rememberTaughtObjects(listed.objects);
 }

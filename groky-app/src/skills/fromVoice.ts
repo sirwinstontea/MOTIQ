@@ -109,6 +109,20 @@ function resolve(ctx: Ctx, raw: unknown, kind: 'object' | 'dest'): string {
   return id;
 }
 
+/** Id the controller already knows, or nothing when the phrase should be sent as spoken. */
+export function knownSpokenId(raw: unknown, kind: 'object' | 'dest'): string | undefined {
+  const q = String(raw ?? '').trim().toLowerCase().replace(/^the\s+/, '');
+  if (!q) return undefined;
+  const custom = matchTaught(q, kind) ?? matchTaughtColor(q, kind);
+  if (custom) return custom.id;
+  const exact = known.find((o) => o.id === q || o.name.toLowerCase() === q);
+  if (exact) return exact.id;
+  const word = (kind === 'object' ? WORDS : CONTAINERS).find(([re]) => re.test(q))?.[1];
+  if (word) return word;
+  if (kind === 'dest' && /\b(delivery|zone|pad|box|drop)\b/.test(q)) return DEST.id;
+  return undefined;
+}
+
 const retarget = (step: SkillStep, from: string, to: string): PrimitiveCall[] =>
   clone(step.primitive_sequence ?? []).map((c) =>
     c.parameters?.target === from ? { ...c, parameters: { ...c.parameters, target: to } } : c,

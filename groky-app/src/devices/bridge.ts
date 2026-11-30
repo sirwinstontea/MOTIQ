@@ -3,6 +3,8 @@ import { armMissingHint, desktopBackend, isMotiqDesktop } from '../lib/desktopCo
 import { armMotionHeaders, simFromHealth, stackIsSimulation } from '../lib/simStack';
 import { armWorld, detect, resolveObject, runArm, verify } from '../robot/runtime';
 import { simInfo, simulate } from './sim';
+import { knownSpokenId } from '../skills/fromVoice';
+import { loadTaughtFromCatalog } from '../skills/taught';
 import { ARM_TASK_TOOLS, DeviceId, deviceIds, devices, splitToolName } from './tools';
 
 export type ToolResult = { ok: boolean; sim?: boolean; [k: string]: unknown };
@@ -125,10 +127,27 @@ export async function armPhysical(tool: 'ur_down_up' | 'ur_visit' | 'go_to_pose'
   return post(`${url}/tools/${tool}`, body, tool === 'ur_visit' ? 180000 : 60000);
 }
 
+function savedName(value: unknown, kind: 'object' | 'dest'): unknown {
+  if (typeof value !== 'string') return value;
+  return knownSpokenId(value, kind) ?? value;
+}
+
+/** Names the controller's scene already has, so "red object" is the saved mug and "blue object" is the bucket. */
+export function armTaskArgs(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...args };
+  if ('object' in next) next.object = savedName(next.object, 'object');
+  if ('destination' in next) next.destination = savedName(next.destination, 'dest');
+  if ('target' in next) next.target = savedName(next.target, name === 'place' ? 'dest' : 'object');
+  return next;
+}
+
 // arm: every primitive is checked against the UR5e model first, so nothing outside the limits reaches the bridge
 async function runArmTool(name: string, args: Record<string, unknown>, url: string): Promise<ToolResult> {
   // camera on the arm head: on the real arm the bridge moves the camera around until it sees the object
-  if (name === 'detect' && url) return post(`${url}/tools/find`, { object: args.target ?? args.object }, 180000);
+  if (name === 'detect' && url) {
+    await loadTaughtFromCatalog();
+    return post(`${url}/tools/find`, { object: savedName(args.target ?? args.object, 'object') }, 180000);
+  }
   if (name === 'detect') {
     const id = resolveObject(String(args.target ?? ''));
     if (!id)
@@ -142,8 +161,10 @@ async function runArmTool(name: string, args: Record<string, unknown>, url: stri
   }
   if (ARM_TASK_TOOLS.has(name)) {
     // whole tasks run in robot_controller; a pick can take a while in RoboDK, so wait up to 3 minutes
-    if (url) return post(`${url}/tools/${name}`, args, 180000);
-    return simulate('arm', name, args);
+    await loadTaughtFromCatalog();
+    const body = armTaskArgs(name, args);
+    if (url) return post(`${url}/tools/${name}`, body, 180000);
+    return simulate('arm', name, body);
   }
   if (name === 'verify') {
     const v = await verify([String(args.expect ?? '')], !!url);

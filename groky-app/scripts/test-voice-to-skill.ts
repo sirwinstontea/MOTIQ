@@ -1,7 +1,7 @@
 // Voice tool calls → skill.json (no Expo / network).
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
-import { goalToVoiceCommand, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { goalToVoiceCommand, knownSpokenId, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { isLearned } from '../src/skills/store';
 import { activeArmModel, armLabel, armSpeedHint, isTemplateArm, otherArmSimMessage, rememberActiveArm, simulationRunsThisArm, sketchDefersToBridge, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, armSelectNotice, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
@@ -17,6 +17,7 @@ import { generateSkill } from '../src/skills/generate';
 import { worldFromEnv } from '../src/robot/arm';
 import { resetArm, runArm, setWorld } from '../src/robot/runtime';
 import { armCanBeSelected, armStatusLabel, catalogNotice, importArmBody, importFailureNotice } from '../src/lib/robotCatalog';
+import { armTaskArgs, runTool } from '../src/devices/bridge';
 
 let failed = 0;
 const check = (name: string, fn: () => void) => {
@@ -665,6 +666,59 @@ async function selectedArmReachesTheBridge() {
   assert.deepEqual(calls, ['move_above', 'move_up']);
 }
 
+check('a spoken color is the saved object before it reaches the arm', () => {
+  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable' }]);
+  assert.equal(knownSpokenId('red object', 'object'), 'red_mug');
+  assert.equal(knownSpokenId('red_mug', 'object'), 'red_mug');
+  assert.equal(knownSpokenId('widget', 'object'), undefined);
+  assert.equal(knownSpokenId('blue object', 'dest'), 'blue_bucket_01');
+  assert.deepEqual(
+    armTaskArgs('pick_and_place', { object: 'red object', destination: 'blue object' }),
+    { object: 'red_mug', destination: 'blue_bucket_01' },
+  );
+  rememberTaughtObjects([]);
+});
+
+async function catalogLoadsBeforeTheDraft() {
+  rememberTaughtObjects([]);
+  (globalThis as { window?: unknown }).window = {
+    __MOTIQ_DESKTOP__: { EXPO_PUBLIC_ARM_URL: 'http://127.0.0.1:9', EXPO_PUBLIC_BRIDGE_KEY: 'test' },
+  };
+  const prev = globalThis.fetch;
+  let posted: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (url: unknown, init?: { body?: string }) => {
+    const path = String(url);
+    if (path.endsWith('/robots/objects')) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          objects: [{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable', spot: 'free', grasp_m: [-0.62, 0.32, 0.0575] }],
+        }),
+      };
+    }
+    assert.match(path, /\/tools\/pick_and_place$/);
+    posted = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    return { ok: true, json: async () => ({ ok: true, did: 'picked up the red mug' }) };
+  }) as typeof fetch;
+  try {
+    const out = await generateSkill('Put the red object into the blue bucket.');
+    assert.equal(out.doc.steps[1].target, 'red_mug');
+    const place = out.doc.steps.find((s) => s.action === 'PLACE');
+    assert.equal(place?.target, 'blue_bucket_01');
+    rememberTaughtObjects([]);
+    const ran = await runTool('arm_pick_and_place', { object: 'red object', destination: 'blue object' });
+    assert.equal(ran.ok, true);
+    assert.equal(posted?.object, 'red_mug');
+    assert.equal(posted?.destination, 'blue_bucket_01');
+  } finally {
+    globalThis.fetch = prev;
+    rememberTaughtObjects([]);
+    delete (globalThis as { window?: unknown }).window;
+  }
+  console.log('ok  a skill loads saved objects before it is drafted');
+}
+
 async function clearSentenceSkipsTheModel() {
   rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable', spot: 'free', grasp_m: [-0.62, 0.32, 0.0575] }]);
   (globalThis as { window?: unknown }).window = {
@@ -690,7 +744,8 @@ async function clearSentenceSkipsTheModel() {
   console.log('ok  a clear sentence keeps the saved object when a model is configured');
 }
 
-clearSentenceSkipsTheModel()
+catalogLoadsBeforeTheDraft()
+  .then(() => clearSentenceSkipsTheModel())
   .then(() => selectedArmReachesTheBridge())
   .then(() => {
     if (failed) {
