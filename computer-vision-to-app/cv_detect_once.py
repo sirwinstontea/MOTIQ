@@ -11,7 +11,7 @@ import sys
 
 import cv2
 
-from cv_teach import FPS, HANDS, MOVE, WorldDetector, color_blobs, english
+from cv_teach import FPS, HANDS, MOVE, WorldDetector, color_blobs, english, install_child_reaper
 
 
 def _add(tracks: dict, hands: int, index: int, objects) -> int:
@@ -42,6 +42,7 @@ def _moved(tracks: dict) -> bool:
 
 
 def main() -> int:
+    install_child_reaper()
     frames = json.loads(sys.stdin.read() or "[]")
     images = [cv2.imread(path) for path in frames]
     color_tracks: dict[str, dict] = {}

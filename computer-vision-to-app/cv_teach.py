@@ -262,6 +262,51 @@ def die_with_parent() -> None:
         os._exit(0)
 
 
+def reap_descendants(pid: int) -> None:
+    """Stop workers this process started. A vision-model child can outlive a plain SIGTERM."""
+    if sys.platform == "win32":
+        subprocess.call(
+            ["taskkill", "/pid", str(pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    kids: list[int] = []
+
+    def walk(parent: int) -> None:
+        proc = Path("/proc")
+        if not proc.is_dir():
+            return
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / "stat").read_text(encoding="utf-8")
+            except OSError:
+                continue
+            tail = stat[stat.rfind(")") + 2:].split()
+            if len(tail) > 1 and int(tail[1]) == parent:
+                child = int(entry.name)
+                kids.append(child)
+                walk(child)
+
+    walk(pid)
+    for item in reversed(kids):
+        try:
+            os.kill(item, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def install_child_reaper() -> None:
+    """On SIGTERM, stop workers and exit. The parent-death signal is SIGTERM."""
+    def on_term(_signum, _frame):
+        reap_descendants(os.getpid())
+        os._exit(143)
+
+    signal.signal(signal.SIGTERM, on_term)
+
+
 def _child_kwargs() -> dict:
     if sys.platform == "win32":
         return {}

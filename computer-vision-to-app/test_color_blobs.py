@@ -51,4 +51,45 @@ close = np.full((240, 320, 3), (0, 140, 255), np.uint8)
 close[:8, :] = 230
 assert color_blobs(close) == [], "a close-up of a smooth object must stay with the vision model"
 
+import os
+import signal
+import subprocess
+import time
+
+marker = Path("/tmp/motiq-reaper-child")
+helper = subprocess.Popen(
+    [sys.executable, "-c",
+     "import os, subprocess, sys, time\n"
+     "from pathlib import Path\n"
+     "sys.path.insert(0, sys.argv[2])\n"
+     "sys.path.insert(0, sys.argv[1])\n"
+     "from cv_teach import install_child_reaper\n"
+     "install_child_reaper()\n"
+     "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+     "Path(sys.argv[3]).write_text(str(child.pid))\n"
+     "time.sleep(60)\n",
+     str(Path(__file__).resolve().parent),
+     str(Path(__file__).resolve().parents[1] / "computer-vision"),
+     str(marker)],
+)
+for _ in range(50):
+    if marker.is_file():
+        break
+    time.sleep(0.05)
+spawned = int(marker.read_text()) if marker.is_file() else 0
+helper.send_signal(signal.SIGTERM)
+helper.wait(timeout=5)
+deadline = time.time() + 3
+while spawned and os.path.exists(f"/proc/{spawned}") and time.time() < deadline:
+    time.sleep(0.05)
+stayed = bool(spawned) and os.path.exists(f"/proc/{spawned}")
+if stayed:
+    try:
+        os.kill(spawned, signal.SIGKILL)
+    except OSError:
+        pass
+marker.unlink(missing_ok=True)
+assert spawned, "the reaper did not report a worker"
+assert not stayed, "a vision worker stayed up after the detector was stopped"
+
 print("color blobs ok")
