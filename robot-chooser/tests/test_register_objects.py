@@ -3,8 +3,13 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
+from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "robot_controller"))
+from robot_control.config import SceneConfig  # noqa: E402
 
 
 def test_register_objects_writes_vocab_and_labels(ch, repo):
@@ -54,3 +59,13 @@ def test_register_creates_a_scene_when_the_controller_has_none(ch, repo):
     data = yaml.safe_load(scene_path.read_text(encoding="utf-8"))
     assert "red_mug" in data["objects"]
     assert "orange_screw_03" in data["objects"]
+    mug = data["objects"]["red_mug"]
+    assert mug["grasp_target"] == "red_mug_grasp"
+    assert "station_item" not in mug
+    bucket_y = data["targets"]["blue_bucket_01_grasp"]["pose_m_rad"][1]
+    mug_y = data["targets"]["red_mug_grasp"]["pose_m_rad"][1]
+    assert mug_y != bucket_y
+    assert -0.38 <= mug_y <= 0.38
+    saved = json.loads(ch.objects_path().read_text(encoding="utf-8"))
+    assert saved["objects"][0]["spot"] == "free"
+    SceneConfig.model_validate(data)

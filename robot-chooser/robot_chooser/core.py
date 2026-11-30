@@ -264,6 +264,60 @@ def _pydantic_msg(e: ValidationError) -> str:
     return "; ".join(f"{'.'.join(str(x) for x in err['loc']) or 'value'}: {err['msg']}" for err in e.errors())
 
 
+def _pose_y(target) -> float | None:
+    pose = target.get("pose_m_rad") if isinstance(target, dict) else None
+    if not isinstance(pose, (list, tuple)) or len(pose) < 2:
+        return None
+    try:
+        return float(pose[1])
+    except (TypeError, ValueError):
+        return None
+
+
+def _grasp_ys(objs: dict, targets: dict) -> list[float]:
+    found = []
+    for obj in objs.values():
+        if not isinstance(obj, dict):
+            continue
+        y = _pose_y(targets.get(obj.get("grasp_target")))
+        if y is not None:
+            found.append(y)
+    return found
+
+
+def _free_spot_y(taken: list[float]) -> float | None:
+    """The next Y in the demo row that is not on another grasp, inside the cell."""
+    if not taken:
+        right = left = 0.0
+    else:
+        right, left = max(taken), min(taken)
+    for direction, start in ((1.0, right), (-1.0, left)):
+        y = start
+        for _ in range(6):
+            y = round(y + direction * 0.08, 4)
+            if y < -0.38 or y > 0.38:
+                break
+            if all(abs(y - other) >= 0.07 for other in taken):
+                return y
+    return None
+
+
+def _pick_donor(objs: dict, targets: dict) -> dict | None:
+    for obj in objs.values():
+        if not isinstance(obj, dict):
+            continue
+        names = [obj.get("approach_target"), obj.get("grasp_target"), obj.get("lift_target")]
+        if all(isinstance(name, str) and _pose_y(targets.get(name)) is not None for name in names):
+            return obj
+    return None
+
+
+def _pose_at_y(target: dict, y: float) -> dict:
+    pose = [round(float(v), 5) for v in target["pose_m_rad"]]
+    pose[1] = round(y, 5)
+    return {"pose_m_rad": pose}
+
+
 # --------------------------------------------------------------------------------------------------
 # Chooser
 # --------------------------------------------------------------------------------------------------
@@ -776,7 +830,7 @@ class Chooser:
         }}
         return state
 
-    # ---- custom objects (class_labels + YOLO-World vocab); taught targets stay from the demo scene
+    # ---- custom objects (class_labels + YOLO-World vocab); a new pickable gets the next free spot
 
     def objects_path(self) -> Path:
         return self.root / "computer-vision" / "data" / "user_objects.json"
@@ -823,7 +877,6 @@ class Chooser:
         with self._lock:
             path = self.objects_path()
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"objects": cleaned}, indent=2) + "\n", encoding="utf-8")
 
             # YOLO-World vocab for open-vocab tracking
             vocab_path = self.vocab_path()
@@ -838,6 +891,7 @@ class Chooser:
                 pass
 
             merged_into = self._merge_object_labels_into_scenes(cleaned)
+            path.write_text(json.dumps({"objects": cleaned}, indent=2) + "\n", encoding="utf-8")
             return {"objects": cleaned, "scenes_updated": merged_into, "vocab_path": str(vocab_path)}
 
     def _merge_object_labels_into_scenes(self, objects: list[dict]) -> list[str]:
@@ -867,10 +921,6 @@ class Chooser:
                 if p.is_file() and p.name != "scene.example.yaml":
                     candidates.append(p)
 
-        # ObjectDef forbids unknown keys (no "description"); keep only schema fields when cloning.
-        _OBJ_KEYS = {"dimensions_m", "mass_kg", "approach_target", "grasp_target", "lift_target",
-                     "class_labels", "station_item", "push"}
-
         seen = set()
         for path in candidates:
             key = str(path.resolve())
@@ -884,21 +934,43 @@ class Chooser:
             objs = data.get("objects")
             if not isinstance(objs, dict):
                 continue
+            targets = data.setdefault("targets", {})
+            if not isinstance(targets, dict):
+                continue
             changed = False
+            taken = _grasp_ys(objs, targets)
             for o in objects:
-                if o["id"] in objs and isinstance(objs[o["id"]], dict):
-                    labels = list(dict.fromkeys([*(objs[o["id"]].get("class_labels") or []), *o["class_labels"]]))
-                    objs[o["id"]]["class_labels"] = labels
+                existing = objs.get(o["id"]) if isinstance(objs.get(o["id"]), dict) else None
+                if existing is not None:
+                    labels = list(dict.fromkeys([*(existing.get("class_labels") or []), *o["class_labels"]]))
+                    existing["class_labels"] = labels
+                    if existing.get("grasp_target") == f"{o['id']}_grasp":
+                        o["spot"] = "free"
                     changed = True
-                elif o["role"] == "pickable" and objs:
-                    # clone first pickable object's targets as placeholders for the new name
-                    donor = next((v for v in objs.values() if isinstance(v, dict)), None)
-                    if donor is None or o["id"] in objs:
-                        continue
-                    clone = {k: v for k, v in donor.items() if k in _OBJ_KEYS and k != "class_labels"}
-                    clone["class_labels"] = list(o["class_labels"])
-                    objs[o["id"]] = clone
-                    changed = True
+                    continue
+                if o["role"] != "pickable":
+                    continue
+                donor = _pick_donor(objs, targets)
+                y = _free_spot_y(taken)
+                if donor is None or y is None:
+                    continue
+                names = {suffix: f"{o['id']}_{suffix}" for suffix in ("approach", "grasp", "lift")}
+                if any(names[suffix] in targets for suffix in names):
+                    continue
+                for suffix, key in (("approach", "approach_target"), ("grasp", "grasp_target"), ("lift", "lift_target")):
+                    targets[names[suffix]] = _pose_at_y(targets[donor[key]], y)
+                objs[o["id"]] = {
+                    "dimensions_m": donor.get("dimensions_m"),
+                    "approach_target": names["approach"],
+                    "grasp_target": names["grasp"],
+                    "lift_target": names["lift"],
+                    "class_labels": list(o["class_labels"]),
+                }
+                if donor.get("mass_kg") is not None:
+                    objs[o["id"]]["mass_kg"] = donor["mass_kg"]
+                taken.append(y)
+                o["spot"] = "free"
+                changed = True
             if changed:
                 try:
                     # preserve generated header if present

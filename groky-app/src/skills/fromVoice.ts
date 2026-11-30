@@ -78,6 +78,9 @@ function resolve(ctx: Ctx, raw: unknown, kind: 'object' | 'dest'): string {
     const o = clone(base);
     o.id = custom.id;
     o.name = custom.name;
+    if (kind === 'object' && custom.spot === 'free') {
+      ctx.uncertain.push(`${custom.name} is at a free spot in the cell. It is not a measured position.`);
+    }
     return use(o);
   }
   if (hit) {

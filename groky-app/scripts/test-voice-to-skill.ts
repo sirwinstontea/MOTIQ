@@ -442,7 +442,7 @@ check('a color without a piece name is a guess, and the named piece is not', () 
   assert.match(blocked, /Teach the red mug in Settings/);
   assert.equal(/real arm|Grok|object_red_mug|orange_screw/i.test(blocked), false);
   assert.match(physicalBlock(mug!, true, false, false) ?? '', /Teach the red mug/);
-  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable' }]);
+  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', aliases: ['mug'], role: 'pickable', spot: 'free' }]);
   try {
     const taught = skillFromVoice({
       id: 'taught-mug',
@@ -458,6 +458,8 @@ check('a color without a piece name is a guess, and the named piece is not', () 
     }, 'skill_camera_mug');
     assert.equal(fromCamera!.steps[1].target, 'red_mug');
     assert.equal(fromCamera!.steps[2].target, 'blue_bucket_01');
+    assert.match((taught!.interpretation?.uncertainties ?? []).join(' '), /free spot/);
+    assert.match((taught!.interpretation?.uncertainties ?? []).join(' '), /not a measured position/);
     assert.equal(physicalBlock(taught!, true, true, false), null);
   } finally {
     rememberTaughtObjects([]);
