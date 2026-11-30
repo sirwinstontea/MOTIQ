@@ -17,7 +17,7 @@ import { armMissingHint, desktopBackend, isMotiqDesktop, voiceKeyMissingHint } f
 import { fullAccess } from '../lib/fullAccess';
 import { learnedSkillRunsNow, runPlacePhrase, voiceMayRun, voiceSkillBriefs } from '../lib/simStack';
 import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
-import { skillFromVoice, typedSkill } from '../skills/fromVoice';
+import { retargetTaughtSkill, skillFromVoice, typedSkill } from '../skills/fromVoice';
 import { rememberSkill } from '../skills/remember';
 import { loadTaughtFromCatalog, rememberTaughtObjects } from '../skills/taught';
 import type { VoiceCommand } from '../skills/fromVoice';
@@ -260,8 +260,14 @@ export function useSkills() {
         return { ok: false, error };
       };
       if (!doc) return refuse(`no skill called ${id}`);
+      const aimed = retargetTaughtSkill(doc);
+      const running = aimed === doc ? doc : touched(aimed);
+      if (running !== doc) {
+        setDoc(running);
+        skillsRef.current = skillsRef.current.map((s) => (s.skill.id === id ? running : s));
+      }
       if (via === 'voice' && !voiceMayRun(isMotiqDesktop(), skillsRef.current, id)) {
-        return refuse('That skill is not on this computer.', doc.skill.name);
+        return refuse('That skill is not on this computer.', running.skill.name);
       }
       if (token.current) return refuse('another skill is already running', doc.skill.name);
 
@@ -289,7 +295,7 @@ export function useSkills() {
         silent: via === 'voice',
       });
 
-      const out = await runSkill(doc, me, {
+      const out = await runSkill(running, me, {
         progress: (p: Progress) => setRun((r) => r && { ...r, step: p.step, prim: p.prim }),
         result: (i, res) =>
           setRun((r) => {
@@ -328,12 +334,12 @@ export function useSkills() {
         skill: name,
         state: out.state,
         steps: out.results.length,
-        total: doc.steps.length,
+        total: running.steps.length,
         sim: !real || undefined,
         error: out.error,
       };
     },
-    [find, notify],
+    [find, notify, setDoc],
   );
 
   // No voice key: a clear "put X in Y" still becomes a skill and runs in simulation.

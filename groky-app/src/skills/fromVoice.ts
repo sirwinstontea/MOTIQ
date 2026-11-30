@@ -254,6 +254,50 @@ export function goalToVoiceCommand(text: string): VoiceCommand | null {
   return commandFrom(text);
 }
 
+const UNRESOLVED_TARGET = /^(object|dest)_/;
+
+/** A saved video skill keeps object_red_object until Settings has a matching piece.
+ *  The same sentence then picks that piece, so Run does not need another demonstration. */
+export function retargetTaughtSkill(doc: SkillDoc): SkillDoc {
+  const text = doc.intent?.natural_language_instruction?.trim() || doc.skill?.description?.trim() || '';
+  if (!text) return doc;
+  const pending = doc.steps.some(
+    (step) =>
+      (step.action === 'PICK' || step.action === 'PLACE' || step.action === 'DETECT') &&
+      typeof step.target === 'string' &&
+      UNRESOLVED_TARGET.test(step.target),
+  );
+  if (!pending) return doc;
+  const cmd = goalToVoiceCommand(text);
+  if (!cmd) return doc;
+  const fresh = skillFromVoice({ ...cmd, id: doc.skill.id }, doc.skill.id, doc.robot?.model);
+  if (!fresh) return doc;
+  let changed = false;
+  const steps = doc.steps.map((step) => {
+    if (step.action !== 'PICK' && step.action !== 'PLACE' && step.action !== 'DETECT') return step;
+    if (typeof step.target !== 'string' || !UNRESOLVED_TARGET.test(step.target)) return step;
+    const next = fresh.steps.find((s) => s.action === step.action);
+    if (!next?.target || next.target === step.target || UNRESOLVED_TARGET.test(next.target)) return step;
+    changed = true;
+    const target = next.target;
+    return {
+      ...step,
+      target,
+      primitive_sequence: (step.primitive_sequence ?? []).map((p) => {
+        if (p.parameters?.target === step.target) return { ...p, parameters: { ...p.parameters, target } };
+        return p;
+      }),
+    };
+  });
+  if (!changed) return doc;
+  return {
+    ...doc,
+    steps,
+    environment: fresh.environment ? { ...doc.environment, objects: fresh.environment.objects } : doc.environment,
+    interpretation: fresh.interpretation ?? doc.interpretation,
+  };
+}
+
 /** A typed task with no voice key. Null when the sentence is not a clear pick and place. */
 export function typedSkill(text: string, robotModel?: string | null): SkillDoc | null {
   const cmd = goalToVoiceCommand(text);

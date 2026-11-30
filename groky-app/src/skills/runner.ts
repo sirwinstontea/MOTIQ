@@ -2,6 +2,7 @@
 // its primitive_sequence. Failure policies and the safety gates from the skill file are applied here.
 import { armPhysical, armSend, bridgeIsSim, devices, ping, runTool, setArmTargetReal, stopDevice } from '../devices';
 import { isTemplateArm, otherArmSimMessage, simulationRunsThisArm } from '../lib/activeArm';
+import { retargetTaughtSkill } from './fromVoice';
 import { taughtPickIds } from './taught';
 import { armState, armWorld, detect, runArm, setWorld, syncArmFromBridge, verify } from '../robot/runtime';
 import { worldFromEnv } from '../robot/arm';
@@ -43,12 +44,13 @@ export async function runSkill(
   target?: RunTarget,
   skipFileApproval = false,
 ) {
-  if (target !== 'robot') return runSkillOn(doc, token, on, target, skipFileApproval);
-  const problems = physicalArmProblems(doc);
+  const aimed = retargetTaughtSkill(doc);
+  if (target !== 'robot') return runSkillOn(aimed, token, on, target, skipFileApproval);
+  const problems = physicalArmProblems(aimed);
   if (problems.length) return { ok: false, state: 'failed' as const, error: problems[0], results: [] };
   setArmTargetReal(true);
   try {
-    return await runSkillOn(doc, token, on, target, skipFileApproval);
+    return await runSkillOn(aimed, token, on, target, skipFileApproval);
   } finally {
     setArmTargetReal(false);
   }

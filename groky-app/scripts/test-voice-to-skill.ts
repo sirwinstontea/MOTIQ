@@ -1,7 +1,7 @@
 // Voice tool calls → skill.json (no Expo / network).
 // Run: npx tsx scripts/test-voice-to-skill.ts
 import assert from 'node:assert/strict';
-import { goalToVoiceCommand, knownSpokenId, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
+import { goalToVoiceCommand, knownSpokenId, retargetTaughtSkill, skillFromVoice, typedSkill, voiceSignature, isRobotTool, type VoiceCommand } from '../src/skills/fromVoice';
 import { isLearned } from '../src/skills/store';
 import { activeArmModel, armLabel, armSpeedHint, isTemplateArm, otherArmSimMessage, rememberActiveArm, simulationRunsThisArm, sketchDefersToBridge, sketchDisclaimer, sketchRefusal } from '../src/lib/activeArm';
 import { armMissingHint, armOfflineHint, armSelectNotice, cameraMissedMove, cameraMissingHint, cameraStartsOn, chooserMissingHint, desktopHasVoiceKey, hardwareHint, sessionHeaders, teachMissingHint, teachMissingTitle, voiceKeyMissingHint, voiceKeyStatus } from '../src/lib/desktopConfig';
@@ -847,6 +847,28 @@ async function unknownColorAsksToBeTaught() {
   }
   console.log('ok  an unknown red object asks to be taught');
 }
+
+check('a taught name replaces the unknown object on the saved skill', () => {
+  rememberTaughtObjects([]);
+  const draft = typedSkill('Put the red object into the blue object.');
+  const italian = typedSkill("Metti l'oggetto rosso nel secchio blu.");
+  const screw = typedSkill('Put the orange screw in the blue bucket.');
+  assert.ok(draft && italian && screw);
+  assert.equal(draft.steps.find((s) => s.action === 'PICK')?.target, 'object_red_object');
+  assert.match(String(italian.steps.find((s) => s.action === 'PICK')?.target), /^object_/);
+  assert.equal(retargetTaughtSkill(draft), draft);
+  rememberTaughtObjects([{ id: 'red_mug', name: 'Red mug', role: 'pickable', aliases: ['red mug'] }]);
+  const next = retargetTaughtSkill(draft);
+  assert.notEqual(next, draft);
+  assert.equal(next.steps.find((s) => s.action === 'PICK')?.target, 'red_mug');
+  assert.equal(next.steps.find((s) => s.action === 'DETECT')?.target, 'red_mug');
+  assert.equal(next.steps.find((s) => s.action === 'PLACE')?.target, 'blue_bucket_01');
+  assert.equal(next.environment.objects.some((o) => o.id === 'red_mug'), true);
+  assert.equal(retargetTaughtSkill(next), next);
+  assert.equal(retargetTaughtSkill(screw), screw);
+  assert.equal(retargetTaughtSkill(italian).steps.find((s) => s.action === 'PICK')?.target, 'red_mug');
+  rememberTaughtObjects([]);
+});
 
 unknownColorAsksToBeTaught()
   .then(() => catalogLoadsBeforeTheDraft())
