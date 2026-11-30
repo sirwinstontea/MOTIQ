@@ -91,6 +91,9 @@ synthetic = ss.desktop_vision_flags("synthetic", "mock")
 assert synthetic[0] == "--idle"
 assert "--fps" in synthetic and "4.0" in synthetic
 assert "--mock-tracker" in synthetic
+color_labels = synthetic[synthetic.index("--color-labels") + 1]
+assert "arancione=vite_arancione" in color_labels
+assert "rosso=" not in color_labels
 webcam = ss.desktop_vision_flags("webcam", "robodk_sim")
 assert webcam == ["--idle"]
 assert ss.controller_detector_args("mock", "http://127.0.0.1:8000", "vision.json") == ["--detector", "mock"]

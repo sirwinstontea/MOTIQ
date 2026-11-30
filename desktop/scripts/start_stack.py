@@ -93,8 +93,9 @@ def desktop_vision_flags(mode: str, backend: str) -> list[str]:
         flags += [
             "--mock-tracker",
             "--color-labels",
-            "rosso=vite_arancione,blu=secchio_blu,verde=anello_verde,bianco=tappo_bianco,"
-            "arancione=vite_arancione",
+            # Orange is the screw. Red is not: a red blob stays an object so the one
+            # saved red piece can keep its name. Unmapped colors are still reported.
+            "blu=secchio_blu,verde=anello_verde,bianco=tappo_bianco,arancione=vite_arancione",
         ]
     return flags
 
