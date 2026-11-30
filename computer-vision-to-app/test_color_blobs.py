@@ -32,4 +32,8 @@ rng = np.random.default_rng(0)
 varied[40:200, 40:280] = rng.integers(0, 255, size=(160, 240, 3), dtype=np.uint8)
 assert color_blobs(varied) == [], "a mixed-hue patch must stay with the vision model"
 
+marked = solid((0, 140, 255))
+marked[100:112, 55:105] = (20, 20, 20)
+assert color_blobs(marked) == [], "a marked object must stay with the vision model"
+
 print("color blobs ok")

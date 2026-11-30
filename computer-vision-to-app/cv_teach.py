@@ -41,8 +41,10 @@ COLORS = {"rosso": "red", "arancione": "orange", "giallo": "yellow", "verde": "g
 NOUNS = {"tappo": "bucket lid", "anello": "ring", "vite": "screw", "secchio": "bucket"}
 
 MODEL = Path(__file__).resolve().parent.parent / "computer-vision" / "yolov8s-worldv2.pt"
-# A flat colored block has almost one hue. A photographed object varies, so those frames stay with YOLO-World.
+# A flat colored block has almost one hue and no edges inside it. A photographed object has both,
+# so those frames stay with YOLO-World.
 HUE_STD = 12.0
+EDGE_FRAC = 0.02
 # what YOLO-World looks for: the four demo pieces first, then everyday things a person might use instead
 CLASSES = ["orange screw", "blue bucket", "green ring", "white bucket lid", "cup", "bowl", "box", "bottle",
            "pen", "hand"]
@@ -180,11 +182,23 @@ def _hue_name(hue: float, sat: float, val: float) -> str | None:
     return None
 
 
+def _interior_edge_frac(edges, x: int, y: int, w: int, h: int) -> float | None:
+    """Edges inside the blob, away from its outline. None when the blob is too small to judge."""
+    margin = max(2, int(round(min(w, h) * 0.18)))
+    if w <= 2 * margin or h <= 2 * margin:
+        return None
+    interior = edges[y + margin:y + h - margin, x + margin:x + w - margin]
+    if interior.size == 0:
+        return None
+    return cv2.countNonZero(interior) / interior.size
+
+
 def color_blobs(img) -> list[Seen]:
-    """Flat colored blocks only. A varied hue is a real object, so the frame stays with YOLO-World."""
+    """Flat colored blocks only. A mark or a varied hue is a real object, so the frame stays with YOLO-World."""
     if img is None or img.size == 0:
         return []
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    edges = cv2.Canny(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), 40, 120)
     mask = cv2.inRange(hsv, (0, 50, 40), (180, 255, 255))
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
@@ -197,6 +211,9 @@ def color_blobs(img) -> list[Seen]:
         if cv2.contourArea(cnt) < min_area:
             continue
         x, y, w, h = cv2.boundingRect(cnt)
+        frac = _interior_edge_frac(edges, x, y, w, h)
+        if frac is None or frac > EDGE_FRAC:
+            continue
         roi = hsv[y:y + h, x:x + w]
         sat = cv2.inRange(roi, (0, 40, 40), (180, 255, 255))
         hues = roi[:, :, 0][sat > 0]
