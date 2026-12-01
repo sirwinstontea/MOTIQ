@@ -271,6 +271,31 @@ cd desktop && npm install && npm start
 # or build: npm run dist:win | dist:mac | dist:linux
 ```
 
+## What's new in 1.0.0
+
+- **Desktop app and installers:** `MotiqSetup.exe` for Windows (per-user, no admin), `.dmg` and zip for macOS (arm64), AppImage for Linux. They are unsigned.
+- **First run:** a three-screen wizard asks for an API key (optional), a camera and an arm. The arm starts as **Mock**, so no robot or RoboDK is needed.
+- **Local stack:** the bridge, vision inference, teach, controller and robot-chooser run on your PC.
+- **Import RoboDK:** bring a library `.robot` or `.rdk` file into `robodk_sim`.
+- **Voice or video to skill:** skills run in Mock or RoboDK without an extra approval. A real arm moves only after you approve it.
+
+### Computer vision with the installer
+
+The vision libraries are not inside the installer. On first run the app downloads its own Python and a slim set of dependencies, so you need an internet connection. The first time YOLO-World loads, it also downloads its model weights.
+
+### Teaching your own objects
+
+1. Open **Settings → Objects**. If it says the arm is still starting, wait a moment.
+2. Enter a descriptive name, such as `red mug`, with optional comma-separated aliases.
+3. Use **Add object** for more items, then **Save**.
+4. Point the camera at the objects and ask MOTIQ for one by name. Try it in Mock or simulation first.
+
+No photos or training are needed. If detection is poor, try a name with colour and shape, and improve the lighting.
+
+### Optional training pack
+
+**Improve accuracy** installs PyTorch, torchvision and Ultralytics into the app's Python (several GB). It only installs the tools: you still film and label your objects and run the training, either locally or with the Colab notebooks in `computer-vision/training/`.
+
 ## Download
 
 **[Download MotiqSetup for Windows](https://github.com/sirwinstontea/MOTIQ/releases/latest/download/MotiqSetup-1.0.0.exe)** and run it (per-user, no admin). The build is unsigned, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. macOS (arm64 `.dmg`) and Linux (AppImage) builds are on the [latest release](https://github.com/sirwinstontea/MOTIQ/releases/latest). The first-run wizard is three screens: API key (optional), camera, and arm. The arm starts as **Mock**, which needs no RoboDK. Closing Motiq stops the local stack.
