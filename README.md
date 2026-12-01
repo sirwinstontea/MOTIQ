@@ -273,12 +273,12 @@ cd desktop && npm install && npm start
 
 ## Download
 
-No GitHub Release is published yet. Desktop CI builds `MotiqSetup.exe` (Windows, per-user, no admin), an arm64 `.dmg` plus zip (macOS), and an AppImage (Linux). A `v*` tag is what publishes those files to [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Until that tag exists, run Motiq from a clone. The first-run wizard is three screens: API key (optional), camera, and arm. The arm starts as **Mock**, which needs no RoboDK. Closing Motiq stops the local stack.
+**[Download MotiqSetup for Windows](https://github.com/sirwinstontea/MOTIQ/releases/latest/download/MotiqSetup-1.0.0.exe)** and run it (per-user, no admin). The build is unsigned, so Windows SmartScreen may warn: choose **More info**, then **Run anyway**. macOS (arm64 `.dmg`) and Linux (AppImage) builds are on the [latest release](https://github.com/sirwinstontea/MOTIQ/releases/latest). The first-run wizard is three screens: API key (optional), camera, and arm. The arm starts as **Mock**, which needs no RoboDK. Closing Motiq stops the local stack.
 
 | Way | Who it is for | Needs |
 |---|---|---|
-| **Desktop installer** | End users, after a version tag | [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Unsigned builds may warn on first launch. |
-| **Desktop from a clone** | Use it now | Node 22+. The packaged app downloads its own Python; a clone can use the local venvs. See [`desktop/README.md`](desktop/README.md). |
+| **Desktop installer** | End users | [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Unsigned builds may warn on first launch. |
+| **Desktop from a clone** | Developers | Node 22+. The packaged app downloads its own Python; a clone can use the local venvs. See [`desktop/README.md`](desktop/README.md). |
 
 ```bash
 git clone https://github.com/sirwinstontea/MOTIQ.git
