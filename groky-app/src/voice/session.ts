@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import env, { SAMPLE_RATE } from '../lib/config';
 import { bridgeIsSim, bridgeRealArm, devices, grokTools, runTool } from '../devices';
 import {
+  approve,
   approvedNow,
   approvedTarget,
   currentPlan,
@@ -29,8 +30,8 @@ type Events = {
 
 const pretty = (name: string) => name.replace(/_/g, ' ');
 
-// Arm motion + run_skill: always locked until the user approves Motion's plan (lib/armApproval.ts),
-// including in the simulator — never auto-run after Show Motion / a voice ask.
+// Arm motion + run_skill: real-robot (and sim-vs-real choice) stays locked until the user approves
+// (lib/armApproval.ts). Simulation-only does NOT require a spoken yes — section 5 vision.
 // arm_touch_teach_save only records an offset; it does not move the arm.
 const ARM_NO_MOTION = new Set(['arm_verify', 'arm_wait', 'arm_stop', 'arm_touch_teach_save']);
 const needsApproval = (name: string) =>
@@ -42,6 +43,11 @@ function armPlaces(): { choice: boolean; target: Target; realMissing?: boolean }
   if (!bridgeIsSim('arm')) return { choice: false, target: 'real' };
   const real = bridgeRealArm('arm');
   return real?.reachable ? { choice: true, target: 'sim' } : { choice: false, target: 'sim', realMissing: true };
+}
+
+/** User must confirm before motion: real-only stacks, or when they must pick sim vs real. */
+function userMustApprove(places = armPlaces()): boolean {
+  return places.choice || places.target === 'real';
 }
 let seq = 0;
 const uid = () => `${Date.now().toString(36)}${seq++}`;
@@ -97,8 +103,7 @@ export class VoiceSession {
     this.trace(t);
   }
 
-  // Show Motion: the user demonstrated a task on camera and commented it. Motion answers out loud with what it
-  // understood, proposes the plan, and only runs after an explicit yes (simulator or real arm).
+  // Show Motion: Motion proposes the plan; simulation-only auto-runs, real arm waits for yes.
   teach(d: { summary: string; skillId: string; skillName: string; transcript?: string }) {
     const said = d.transcript?.trim() ? `\nWhat they said while showing it: "${d.transcript.trim()}"` : '';
     this.sendText(
@@ -106,10 +111,10 @@ export class VoiceSession {
         `The video planner understood:\n${d.summary.split('\nWrite a skill')[0]}\n` +
         `It is saved as the skill "${d.skillName}" (id ${d.skillId}). Answer me out loud in one or two short ` +
         `sentences with what you understood I want and exactly what the arm will do, step by step in plain words. ` +
-        `Then call propose_plan for running skill "${d.skillId}" and ask me out loud to approve it. Do NOT call ` +
-        `run_skill (or any arm tool) until I say yes (or no to cancel) — even if the arm is only simulated. No ` +
-        `separate on-screen approval card: my spoken yes/no is enough. After I say yes, run it with run_skill ` +
-        `(skill "${d.skillId}"). If it can't run (for example the skill still needs approval in the Skills tab), ` +
+        `Then call propose_plan for running skill "${d.skillId}". If propose_plan says the run is simulated and ` +
+        `already approved, run it with run_skill right away. If it asks for my yes (real arm, or sim vs real), ` +
+        `ask out loud and wait — spoken yes/no is enough, no on-screen Approve card. After approval, run_skill ` +
+        `(skill "${d.skillId}"). If it can't run (for example the skill still needs Skills-tab approval for real), ` +
         `tell me why.]`,
       false,
     );
@@ -419,48 +424,65 @@ export class VoiceSession {
     } catch {}
 
     let res: Record<string, unknown> & { ok: boolean };
-    const locked = needsApproval(name) && !approvedNow() && !(await waitForAnswer());
+    const placesNow = armPlaces();
+    const gate = userMustApprove(placesNow);
+    const locked = needsApproval(name) && gate && !approvedNow() && !(await waitForAnswer());
     if (name === 'propose_plan') {
       const steps = Array.isArray(args.steps) ? args.steps.map(String) : [];
       const say = String(args.say ?? steps.join(', '));
-      const simOnly = !devices.arm.url;
-      const places = simOnly ? { choice: false, target: 'sim' as Target } : armPlaces();
+      const places = armPlaces();
       propose(say, steps, places);
-      const ask = places.choice
-        ? 'ask "Shall I do it in the simulation or on the real arm?". Do NOT call arm tools or run_skill until they pick one. A plain "yes" is not enough: ask which. Spoken or typed yes/no is the approval — there is no on-screen Approve card.'
-        : `ask "Shall I do it${places.target === 'real' ? ' on the real arm' : ''}?". Do NOT call arm tools or run_skill until they say yes or no. Spoken or typed yes/no is the approval — there is no on-screen Approve card.` +
-          (simOnly || places.target === 'sim' ? ' The arm runs in simulation, but a yes is still required.' : '');
-      res = {
-        ok: true,
-        status: 'waiting_for_approval',
-        ...(places.choice ? { choice: ['simulation', 'real arm'] } : {}),
-        ...(simOnly ? { simulated: true } : {}),
-        note: `Now tell the user this plan out loud in one or two short sentences and ${ask}`,
-      };
-      const title = places.choice
-        ? 'Plan: waiting for you to pick simulation or real arm'
-        : places.target === 'real'
-          ? 'Plan for the real arm: waiting for your yes'
-          : 'Plan: waiting for your yes';
-      this.trace({
-        id,
-        kind: 'plan',
-        title,
-        detail: [say, ...steps.map((x, i) => `${i + 1}. ${x}`)].join('\n'),
-        ok: true,
-        ms: Date.now() - t0,
-      });
+      // Simulation-only: auto-approve so Motion can run without a spoken yes (vision §5).
+      if (!userMustApprove(places)) {
+        approve('voice', places.target ?? 'sim');
+        res = {
+          ok: true,
+          status: 'approved',
+          simulated: true,
+          target: places.target ?? 'sim',
+          note:
+            'Simulation-only: already approved. Tell the user briefly what you will do, then call the arm tools / run_skill in this turn. Do not wait for a yes.',
+        };
+        this.trace({
+          id,
+          kind: 'plan',
+          title: 'Plan approved for simulation',
+          detail: [say, ...steps.map((x, i) => `${i + 1}. ${x}`)].join('\n'),
+          ok: true,
+          ms: Date.now() - t0,
+        });
+      } else {
+        const ask = places.choice
+          ? 'ask "Shall I do it in the simulation or on the real arm?". Do NOT call arm tools or run_skill until they pick one. A plain "yes" is not enough: ask which. Spoken or typed yes/no is the approval — there is no on-screen Approve card.'
+          : 'ask "Shall I do it on the real arm?". Do NOT call arm tools or run_skill until they say yes or no. Spoken or typed yes/no is the approval — there is no on-screen Approve card.';
+        res = {
+          ok: true,
+          status: 'waiting_for_approval',
+          ...(places.choice ? { choice: ['simulation', 'real arm'] } : {}),
+          note: `Now tell the user this plan out loud in one or two short sentences and ${ask}`,
+        };
+        const title = places.choice
+          ? 'Plan: waiting for you to pick simulation or real arm'
+          : 'Plan for the real arm: waiting for your yes';
+        this.trace({
+          id,
+          kind: 'plan',
+          title,
+          detail: [say, ...steps.map((x, i) => `${i + 1}. ${x}`)].join('\n'),
+          ok: true,
+          ms: Date.now() - t0,
+        });
+      }
     } else if (locked) {
       const pending = currentPlan()?.state === 'pending';
-      const sim = !devices.arm.url;
       res = {
         ok: false,
         needs_approval: true,
         error: pending
           ? currentPlan()?.choice
             ? 'The user has not picked yet. Ask them "In the simulation or on the real arm?" and wait for their answer.'
-            : `The user has not approved the plan yet. Ask them "Shall I do it${sim ? '' : ' on the real arm'}?" and wait for yes.`
-          : 'Not approved. First call propose_plan with what the arm will do, tell the user, and wait for their yes.',
+            : 'The user has not approved the real-arm plan yet. Ask them "Shall I do it on the real arm?" and wait for yes.'
+          : 'Not approved. First call propose_plan with what the arm will do, tell the user, and wait for their yes (required for the real arm).',
       };
       this.trace({ id, kind: 'plan', title: `Held ${pretty(name)}: waiting for your approval`, ok: false, ms: Date.now() - t0 });
     } else if (name === 'camera_look') {

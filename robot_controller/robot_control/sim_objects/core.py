@@ -18,7 +18,9 @@ from typing import Callable
 import numpy as np
 import trimesh
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[2]          # .../robot_controller
+from robot_control.paths import robot_controller_root
+
+PACKAGE_ROOT = robot_controller_root()  # bundled tree (not site-packages after non-editable install)
 OBJECTS_DIR = PACKAGE_ROOT / "objects"
 SPEC_FILE = OBJECTS_DIR / "object_specifications.json"
 

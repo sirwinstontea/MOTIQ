@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
 import { robotCatalog, robotCatalogReady, type UserObject } from '../lib/robotCatalog';
+import { rememberTaughtObjects } from '../skills/taught';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { Button } from './ui';
 
@@ -13,11 +15,21 @@ export default function ObjectsWizard() {
   const [rows, setRows] = useState<UserObject[]>([emptyRow()]);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [trainBusy, setTrainBusy] = useState(false);
+  const [trainingReady, setTrainingReady] = useState(false);
+  const desktop = isMotiqDesktop();
+
+  useEffect(() => {
+    if (!desktop || !window.motiqDesktop?.trainingPackStatus) return;
+    window.motiqDesktop.trainingPackStatus().then((r) => setTrainingReady(!!r?.installed));
+  }, [desktop]);
 
   useEffect(() => {
     if (!robotCatalogReady()) return;
     robotCatalog.listObjects().then((r) => {
-      if (r.ok && r.objects?.length) setRows(r.objects);
+      if (!r.ok) return;
+      rememberTaughtObjects(r.objects);
+      if (r.objects?.length) setRows(r.objects);
     });
   }, []);
 
@@ -25,7 +37,7 @@ export default function ObjectsWizard() {
     return (
       <View style={s.box}>
         <Text style={s.title}>Your objects</Text>
-        <Text style={s.hint}>Connect the arm bridge to register custom object names for vision and skills.</Text>
+        <Text style={s.hint}>The arm is still starting.</Text>
       </View>
     );
   }
@@ -54,21 +66,45 @@ export default function ObjectsWizard() {
     const r = await robotCatalog.registerObjects(cleaned);
     setBusy(false);
     if (r.ok) {
-      setRows(r.objects.length ? r.objects : cleaned);
+      const saved = r.objects.length ? r.objects : cleaned;
+      rememberTaughtObjects(saved);
+      setRows(saved);
+      const restarted = await restartDesktopServices();
       setMsg({
-        text: `Saved ${r.objects.length} object(s). YOLO-World vocab updated${
-          r.scenes_updated?.length ? `; scene labels merged (${r.scenes_updated.length} file(s))` : ''
-        }. Restart vision to load open-vocab classes.`,
+        text:
+          restarted.outcome === 'ready'
+            ? `Saved ${saved.length} objects.`
+            : `Saved ${saved.length} objects. Open Motiq again to use the new names.`,
       });
     } else setMsg({ text: r.message, bad: true });
+  };
+
+  const improveAccuracy = async () => {
+    if (!window.motiqDesktop?.ensureTrainingPack) {
+      setMsg({ text: 'Improve accuracy needs the Motiq desktop app.', bad: true });
+      return;
+    }
+    setTrainBusy(true);
+    setMsg({ text: 'Downloading the training pack… keep Motiq open.' });
+    const r = await window.motiqDesktop.ensureTrainingPack();
+    setTrainBusy(false);
+    if (!r?.ok) {
+      setMsg({ text: r?.error || 'Training pack install failed.', bad: true });
+      return;
+    }
+    setTrainingReady(true);
+    setMsg({
+      text: r.already
+        ? 'Training pack ready. Film objects, then run train from the teach tools when you have labels.'
+        : 'Training pack installed. Film objects next; Motiq can fine-tune locally (GPU preferred).',
+    });
   };
 
   return (
     <View style={s.box}>
       <Text style={s.title}>Your objects</Text>
       <Text style={s.hint}>
-        Fast path: name what Motiq should recognise. Uses YOLO-World (no training). Optional fine-tuned ONNX stays in
-        Colab — Settings → Improve detection.
+        Name what Motiq should recognise. Training is optional and downloads a large pack only when you ask.
       </Text>
       {rows.map((r, i) => (
         <View key={i} style={s.row}>
@@ -93,6 +129,17 @@ export default function ObjectsWizard() {
       <View style={s.actions}>
         <Button label="Add object" icon="add" size="sm" variant="secondary" onPress={() => setRows((a) => [...a, emptyRow()])} />
         <Button label="Save" icon="checkmark" size="sm" variant="primary" loading={busy} onPress={save} />
+        {desktop && (
+          <Button
+            label={trainingReady ? 'Training pack ready' : 'Improve accuracy'}
+            icon="flash"
+            size="sm"
+            variant="secondary"
+            loading={trainBusy}
+            disabled={trainingReady && !trainBusy}
+            onPress={improveAccuracy}
+          />
+        )}
       </View>
       {msg && <Text style={[s.hint, { color: msg.bad ? c.bad : c.ok }]}>{msg.text}</Text>}
     </View>

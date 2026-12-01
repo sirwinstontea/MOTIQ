@@ -8,7 +8,9 @@ import { Button, IconButton, IconChip, Pill, Slider } from '../components/ui';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import env from '../lib/config';
-import { ARM_ID_RE, CatalogArm, NewArm, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
+import { armLabel, armSpeedHint, rememberActiveArm } from '../lib/activeArm';
+import { armMissingHint, armSelectNotice, isMotiqDesktop, restartDesktopServices } from '../lib/desktopConfig';
+import { ARM_ID_RE, CatalogArm, NewArm, armCanBeSelected, armStatusLabel, catalogNotice, importArmBody, importFailureNotice, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
 
 type ToolLine = Extract<Line, { kind: 'tool' }>;
 
@@ -49,8 +51,6 @@ function ArmCatalog() {
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [imp, setImp] = useState({ source: '', brand: 'Custom', model: '', id: '', select: true });
   const [f, setF] = useState(EMPTY_FORM);
   const [idTouched, setIdTouched] = useState(false);
 
@@ -58,8 +58,9 @@ function ArmCatalog() {
     const r = await robotCatalog.list();
     if (r.ok) {
       setArms(r.robots);
+      rememberActiveArm(armLabel(r.robots.find((a) => a.active)));
       setError(null);
-    } else setError(r.message);
+    } else setError(catalogNotice(isMotiqDesktop(), r.message));
   };
 
   useEffect(() => {
@@ -110,25 +111,64 @@ function ArmCatalog() {
       setF(EMPTY_FORM);
       setIdTouched(false);
       setAdding(false);
-      setMsg({ text: `${arm.id} added. Fill in its limits, scene and workspace in robot-chooser before selecting it.` });
-    } else setMsg({ text: r.message, bad: true });
+      setMsg({
+        text: isMotiqDesktop()
+          ? 'Added. It stays blocked until RoboDK has checked it.'
+          : `${arm.id} added. Fill in its limits, scene and workspace in robot-chooser before selecting it.`,
+      });
+    } else setMsg({ text: catalogNotice(isMotiqDesktop(), r.message), bad: true });
   };
 
   const select = async (a: CatalogArm) => {
     Haptics.selectionAsync();
+    if (!armCanBeSelected(a.status)) {
+      setMsg({
+        text: isMotiqDesktop() ? armStatusLabel(true, a.status) : `${a.model} is not ready yet.`,
+        bad: true,
+      });
+      return;
+    }
     setBusy(a.id);
     const r = await robotCatalog.select(a.id);
     setBusy(null);
     if (r.ok) {
       setArms(r.robots);
       const blocked = r.report?.status !== 'READY';
+      if (!blocked) rememberActiveArm(armLabel(a));
+      const restarted = blocked ? null : await restartDesktopServices();
       setMsg({
         text: blocked
-          ? `${a.id} selected but BLOCKED: ${r.report.blockers.map((b) => b.message).join('; ')}`
-          : `${a.id} selected. Restart the stack (run_all.sh) to use it.`,
-        bad: blocked,
+          ? catalogNotice(isMotiqDesktop(), `${a.id} is not ready: ${r.report.blockers.map((b) => b.message).join('; ')}`)
+          : armSelectNotice(a.model, restarted?.outcome ?? 'unavailable', restarted?.status),
+        bad: blocked || restarted?.outcome !== 'ready',
       });
-    } else setMsg({ text: r.message, bad: true });
+    } else setMsg({ text: catalogNotice(isMotiqDesktop(), r.message), bad: true });
+  };
+
+  const importFile = async () => {
+    const pick = typeof window !== 'undefined' ? window.motiqDesktop?.pickRobotFile : undefined;
+    if (!pick) return;
+    const source = await pick();
+    if (!source) return;
+    setBusy('import');
+    const r = await robotCatalog.importArm(importArmBody(source));
+    setBusy(null);
+    if (!r.ok) {
+      setMsg({ text: importFailureNotice(true, r.message), bad: true });
+      return;
+    }
+    setArms(r.robots);
+    const blocked = r.report?.status !== 'READY';
+    const active = r.robots.find((a) => a.active);
+    if (!blocked && active) rememberActiveArm(armLabel(active));
+    const restarted = blocked ? null : await restartDesktopServices();
+    const name = active?.model || r.report?.robot || 'Arm';
+    setMsg({
+      text: blocked
+        ? importFailureNotice(true, (r.report?.blockers ?? []).map((b) => b.message).join('; '))
+        : armSelectNotice(name, restarted?.outcome ?? 'unavailable', restarted?.status),
+      bad: blocked || restarted?.outcome !== 'ready',
+    });
   };
 
   return (
@@ -138,118 +178,31 @@ function ArmCatalog() {
         <Text style={s.name}>Arm catalog</Text>
         <View style={{ flex: 1 }} />
         <Button label="Refresh" icon="refresh" size="sm" variant="ghost" onPress={load} />
-        <Button
-          label={importing ? 'Cancel' : 'Import RoboDK'}
-          icon={importing ? 'close' : 'download-outline'}
-          size="sm"
-          variant={importing ? 'secondary' : 'primary'}
-          onPress={() => {
-            setImporting((x) => !x);
-            setAdding(false);
-          }}
-        />
+        {isMotiqDesktop() && (
+          <Button
+            label="Import"
+            icon="folder-open-outline"
+            size="sm"
+            variant="primary"
+            disabled={!!busy}
+            loading={busy === 'import'}
+            onPress={importFile}
+          />
+        )}
         <Button
           label={adding ? 'Cancel' : 'Add arm'}
           icon={adding ? 'close' : 'add'}
           size="sm"
-          variant={adding ? 'secondary' : 'ghost'}
-          onPress={() => {
-            setAdding((x) => !x);
-            setImporting(false);
-          }}
+          variant={adding || isMotiqDesktop() ? 'secondary' : 'primary'}
+          onPress={() => setAdding((x) => !x)}
         />
       </View>
       <Text style={s.speedHint}>
-        One active arm per controller. Import any RoboDK .robot/.rdk for simulation, or add catalog facts by hand.
-        Changes apply after a stack restart.
+        One arm at a time. A ready arm restarts the simulation.
       </Text>
 
       {error && <Text style={[s.speedHint, { color: c.bad }]}>{error}</Text>}
       {msg && <Text style={[s.speedHint, { color: msg.bad ? c.bad : c.ok }]}>{msg.text}</Text>}
-
-      {importing && (
-        <View style={s.speedBox}>
-          <Text style={s.speedHint}>
-            Needs RoboDK running (API :20500). Motiq reads JointLimits, fits the demo cell, and marks the arm READY
-            for robodk_sim only. May take a minute.
-          </Text>
-          <Field
-            label="path to .robot or .rdk"
-            value={imp.source}
-            onChange={(v) => setImp((o) => ({ ...o, source: v }))}
-            placeholder="/path/to/UR3e.rdk"
-          />
-          <View style={s.formRow}>
-            <Field
-              label="brand"
-              value={imp.brand}
-              onChange={(v) => setImp((o) => ({ ...o, brand: v, id: o.id || suggestArmId(v, o.model) }))}
-              placeholder="Universal Robots"
-            />
-            <Field
-              label="model"
-              value={imp.model}
-              onChange={(v) => setImp((o) => ({ ...o, model: v, id: o.id || suggestArmId(o.brand, v) }))}
-              placeholder="UR3e"
-            />
-          </View>
-          <Field
-            label="id (optional)"
-            value={imp.id}
-            onChange={(v) => setImp((o) => ({ ...o, id: v }))}
-            placeholder={suggestArmId(imp.brand, imp.model) || 'custom_arm'}
-          />
-          <Button
-            label="Browse…"
-            icon="folder-open-outline"
-            size="sm"
-            variant="secondary"
-            onPress={async () => {
-              const pick = await (typeof window !== 'undefined' ? window.motiqDesktop?.pickRobotFile?.() : null);
-              if (pick) {
-                const stem = pick.split(/[/\\]/).pop()?.replace(/\.(robot|rdk)$/i, '') || '';
-                setImp((o) => ({
-                  ...o,
-                  source: pick,
-                  model: o.model || stem,
-                  id: o.id || suggestArmId(o.brand, o.model || stem),
-                }));
-              }
-            }}
-          />
-          <Button
-            label="Import into simulation"
-            icon="checkmark"
-            variant="primary"
-            loading={busy === 'import'}
-            disabled={!imp.source.trim() || !!busy}
-            onPress={async () => {
-              Haptics.selectionAsync();
-              setBusy('import');
-              setMsg({ text: 'Importing… keep RoboDK open.' });
-              const r = await robotCatalog.importArm({
-                source: imp.source.trim(),
-                brand: imp.brand.trim() || 'Custom',
-                model: imp.model.trim() || undefined,
-                robot_id: imp.id.trim() || undefined,
-                select: imp.select,
-                library_url: 'https://robodk.com/robot',
-              });
-              setBusy(null);
-              if (r.ok) {
-                setArms(r.robots);
-                setImporting(false);
-                const layout = r.import?.layout;
-                setMsg({
-                  text: `Imported. ${r.report?.status === 'READY' ? 'READY for robodk_sim.' : r.report?.status || ''} ${
-                    layout ? `Cell shift ${(layout.dx_m * 1000).toFixed(0)} mm.` : ''
-                  } Restart the stack to drive this arm.`,
-                });
-              } else setMsg({ text: r.message, bad: true });
-            }}
-          />
-        </View>
-      )}
 
       {adding && (
         <View style={s.speedBox}>
@@ -280,13 +233,16 @@ function ArmCatalog() {
             placeholder="https://robodk.com/robot/KUKA/KR-3-R540"
           />
           <Field
-            label="RoboDK file in robot_controller/stations/ (optional)"
+            label={isMotiqDesktop() ? 'RoboDK file (optional)' : 'RoboDK file in robot_controller/stations/ (optional)'}
             value={f.file}
             onChange={set('file')}
             placeholder="KR 3 R540.robot"
           />
           <Text style={[s.speedHint, problem && { color: c.warn }]}>
-            {problem ?? 'Joint limits are never guessed: the arm stays blocked until they are verified in robot-chooser.'}
+            {problem ??
+              (isMotiqDesktop()
+                ? 'The arm stays blocked until RoboDK has checked it.'
+                : 'Joint limits are never guessed: the arm stays blocked until they are verified in robot-chooser.')}
           </Text>
           <Button label="Add to catalog" icon="checkmark" variant="primary" disabled={!!problem} loading={busy === 'add'} onPress={add} />
         </View>
@@ -298,15 +254,15 @@ function ArmCatalog() {
           <View style={{ flexShrink: 1, gap: 2 }}>
             <Text style={s.v} numberOfLines={1}>
               {a.brand} {a.model}
-              <Text style={{ color: c.faint }}>  {a.id}</Text>
+              {!isMotiqDesktop() && <Text style={{ color: c.faint }}>  {a.id}</Text>}
             </Text>
             <Text style={s.k} numberOfLines={1}>
               {a.dof} axes · {a.nominal_reach_m} m · {a.nominal_payload_kg} kg
-              {a.library_file && !a.model_file_available ? ' · .robot file missing' : ''}
+              {a.library_file && !a.model_file_available ? (isMotiqDesktop() ? ' · file missing' : ' · .robot file missing') : ''}
             </Text>
           </View>
           <View style={s.armRight}>
-            <Pill label={a.status} tone={a.status === 'Ready' ? 'ok' : 'accent'} style={{ height: 22 }} />
+            <Pill label={armStatusLabel(isMotiqDesktop(), a.status)} tone={a.status === 'Ready' ? 'ok' : 'accent'} style={{ height: 22 }} />
             {a.active ? (
               <Pill label="active" tone="ok" dot style={{ height: 22 }} />
             ) : (
@@ -465,7 +421,7 @@ function Card({ id, lines }: { id: DeviceId; lines: Line[] }) {
 const PRESETS = [10, 25, 50, 100];
 const STEP = 5;
 
-// arm speed as % of the UR5e maximums (default 10). The controller applies it from the next task
+// arm speed as a percent of this arm's maximum (default 10). The controller applies it from the next task
 // and refuses changes while a task is moving.
 function ArmSpeed({ online, busy }: { online: boolean; busy: boolean }) {
   const { c } = useTheme();
@@ -505,7 +461,7 @@ function ArmSpeed({ online, busy }: { online: boolean; busy: boolean }) {
     return (
       <View style={s.speedBox}>
         <Text style={s.k}>speed</Text>
-        <Text style={s.speedHint}>connect the arm bridge to adjust (default 10%)</Text>
+        <Text style={s.speedHint}>{armMissingHint(isMotiqDesktop())}</Text>
       </View>
     );
   }
@@ -557,7 +513,7 @@ function ArmSpeed({ online, busy }: { online: boolean; busy: boolean }) {
         ))}
       </View>
       <Text style={[s.speedHint, msg?.bad && { color: c.bad }]}>
-        {busy ? 'task running - change the speed when it finishes' : (msg?.text ?? '% of the UR5e maximum speed')}
+        {busy ? 'task running - change the speed when it finishes' : (msg?.text ?? armSpeedHint())}
       </Text>
     </View>
   );

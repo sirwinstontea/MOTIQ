@@ -1,7 +1,10 @@
 // Prompt -> skill draft with Grok. Grok only writes what changes per task (name, objects, steps, ...);
 // makeSkill() fills every default (safety, constraints, robot profile, review). The draft is never saved or
 // approved here: it opens in the editor for the user to check, preview and save.
+import { armSimKnown } from '../devices/bridge';
 import env from '../lib/config';
+import { desktopBackend } from '../lib/desktopConfig';
+import { stackIsSimulation } from '../lib/simStack';
 import { hasXai, xaiFetch } from '../lib/xai';
 import { profiles } from '../robot/profiles';
 import { dryRun } from './dryrun';
@@ -9,7 +12,10 @@ import {
   deviceOf,
   makeSkill,
   newSkillId,
+  objectName,
   realArmConnected,
+  untaughtObjectMessage,
+  untaughtTarget,
   CELL_DESTINATIONS,
   CELL_OBJECTS,
   PUSHABLE_OBJECTS,
@@ -21,6 +27,9 @@ import {
   type Icon,
 } from './index';
 import template from './templates/pick_place_ur5e.json';
+import { activeArmModel } from '../lib/activeArm';
+import { goalToVoiceCommand, skillFromVoice } from './fromVoice';
+import { loadTaughtFromCatalog, taughtObjects, taughtPickIds, taughtPlaceIds } from './taught';
 import type { Device, EnvObject, PrimitiveCall, SkillDoc, SkillStep } from './schema';
 
 const MODEL = process.env.EXPO_PUBLIC_GROK_SKILL_MODEL || env.visionModel;
@@ -159,6 +168,8 @@ safe travel height ${lim.safe_travel_height_m} m, max rotation step ${lim.max_ro
 
 Objects already in the arm's cell (reuse these ids when the user means them):
 ${JSON.stringify(template.environment.objects)}
+Saved objects from Settings (when the sentence names one, use that id and do not replace it with a demo piece):
+${JSON.stringify(taughtObjects().map((o) => ({ id: o.id, name: o.name, role: o.role ?? 'pickable' })))}
 
 Rules:
 1. Leave out any parameter that should use its default. Only write parameters the task needs to change.
@@ -184,19 +195,20 @@ Rules:
    Anything else ambiguous also goes into "uncertainties".
 6. Object ids look like "object_<word>". Step descriptions are one short sentence. The name is short (max 6 words).
 7. "confidence" is 0-1: how sure you are the draft matches what the user wants.
-8. If a current draft is given, apply the user's change to it and keep everything else the same.${
-    realArmConnected() ? REAL_ARM_RULES : ''
-  }`;
+8. If a current draft is given, apply the user's change to it and keep everything else the same.${realArmConnected() ? realArmRules() : ''}`;
 }
 
 // the real arm (robot_controller via the bridge) only moves between taught positions
-const REAL_ARM_RULES = `
+function realArmRules(): string {
+  const picks = [...CELL_OBJECTS, ...taughtPickIds()];
+  const places = [...new Set([...CELL_DESTINATIONS, ...taughtPlaceIds()])];
+  return `
 
 THE REAL ARM IS CONNECTED. Arm skills must run on it, so for the arm:
-- It only knows these objects (its camera, mounted on the arm head, searches the table for them): ${CELL_OBJECTS.join(', ')}.
-  Map whatever the person used or said to the closest one (a screw/bolt -> orange_screw_03, a cup/bucket/pot ->
+- It knows these objects (its camera, mounted on the arm head, searches the table for them): ${picks.join(', ')}.
+  A name saved in Settings is that object. Do not replace it with a demo piece. A color with no saved object maps to the closest demo piece (a screw/bolt -> orange_screw_03, a cup/bucket/pot ->
   blue_bucket_01, a ring/hoop -> green_ring_02, a lid/cap/disc -> white_bucket_lid_04) and say so in "uncertainties".
-- PICK targets: one of those object ids. PLACE targets: exactly one of ${CELL_DESTINATIONS.join(', ')}
+- PICK targets: one of those object ids. PLACE targets: exactly one of ${places.join(', ')}
   (blue_bucket_01 = drop it INTO the blue bucket; <object>_slot = put it back where it was; delivery_zone = the pad).
 - DETECT before each PICK makes the arm look around with its camera until it sees the object. End with VERIFY
   (target = the object) after the last PLACE, then a SEQUENCE with HOME.
@@ -210,6 +222,7 @@ THE REAL ARM IS CONNECTED. Arm skills must run on it, so for the arm:
 - If the user asks for a motion that needs them (wave, spin, nod, move 10 cm, ...), build the closest version from
   the allowed moves (e.g. "wave" = MOVE_ABOVE one object, WAIT, MOVE_ABOVE another object, WAIT, HOME) and say in
   "uncertainties" what was changed and why.`;
+}
 
 function outputText(j: any): string {
   if (typeof j.output_text === 'string') return j.output_text;
@@ -366,6 +379,7 @@ function build(d: Draft, prompt: string, id: string, keep?: SkillDoc): SkillDoc 
     goal: d.goal,
     success: d.success_conditions,
     objects,
+    robotModel: activeArmModel() ?? undefined,
   });
   doc.skill.source = { type: 'grok_prompt', prompt };
   doc.intent.natural_language_instruction = prompt;
@@ -391,15 +405,32 @@ function problems(doc: SkillDoc): string[] {
   if (v.errors.length) return v.errors;
   const run = dryRun(doc);
   if (run.error) return [`Dry run fails: ${run.error}`];
-  return realArmConnected() ? realArmProblems(doc) : [];
+  // An unknown piece has to be taught before simulation or a real arm can run it.
+  // Real-arm limits apply when the connected bridge is a real arm.
+  const missing = untaughtTarget(doc);
+  if (missing) return [untaughtObjectMessage(objectName(doc, missing))];
+  if (realArmConnected() && !stackIsSimulation(armSimKnown(), desktopBackend())) return realArmProblems(doc);
+  return [];
 }
 
 export type Generated = { doc: SkillDoc; problems: string[]; repaired: boolean };
 
-// current = the editor's draft; if it already has steps, Grok refines it instead of starting over
-export async function generateSkill(prompt: string, current?: SkillDoc): Promise<Generated> {
-  const refine = !!current?.steps.length;
-  const id = current?.skill.id || newSkillId();
+// A clear "put X in Y" sentence names the object. Draft it here so a model call cannot swap in a demo piece.
+function localFromPrompt(prompt: string, id: string): SkillDoc | null {
+  const cmd = goalToVoiceCommand(prompt);
+  if (!cmd) return null;
+  const doc = skillFromVoice(cmd, id, activeArmModel());
+  if (!doc) return null;
+  doc.skill.source = { type: 'goal_text', prompt: cmd.text };
+  doc.interpretation = {
+    ...(doc.interpretation ?? { status: 'draft', human_review_required: true }),
+    model: 'local',
+    uncertainties: [...(doc.interpretation?.uncertainties ?? []), 'Drafted on this computer from the task sentence.'],
+  };
+  return doc;
+}
+
+async function generateWithGrok(prompt: string, current: SkillDoc | undefined, refine: boolean, id: string): Promise<Generated> {
   const user = refine
     ? `Current draft:\n${JSON.stringify(compact(current!))}\n\nChange requested: ${prompt}`
     : `Task: ${prompt}`;
@@ -425,4 +456,16 @@ export async function generateSkill(prompt: string, current?: SkillDoc): Promise
     repaired = true;
   }
   return { doc, problems: left, repaired };
+}
+
+// current = the editor's draft; if it already has steps, Grok refines it instead of starting over
+export async function generateSkill(prompt: string, current?: SkillDoc): Promise<Generated> {
+  await loadTaughtFromCatalog();
+  const refine = !!current?.steps.length;
+  const id = current?.skill.id || newSkillId();
+  if (!refine) {
+    const local = localFromPrompt(prompt, id);
+    if (local) return { doc: local, problems: problems(local), repaired: false };
+  }
+  return generateWithGrok(prompt, current, refine, id);
 }

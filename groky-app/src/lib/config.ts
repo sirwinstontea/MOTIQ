@@ -13,10 +13,13 @@ const env = {
     return process.env.EXPO_PUBLIC_TOKEN_URL ?? '';
   },
   get xaiKey() {
+    // The desktop window must not use a key, even one baked in at build time.
+    if (desktopEnv('MOTIQ_DESKTOP') === '1') return '';
     return d('EXPO_PUBLIC_XAI_API_KEY', process.env.EXPO_PUBLIC_XAI_API_KEY ?? '');
   },
-  // installed MOTIQ: the launcher's local xAI proxy, which keeps the key on the PC (see lib/xai.ts)
+  // Desktop: loopback proxy in the Electron main process. Dev: EXPO_PUBLIC_XAI_PROXY, if set.
   get xaiProxy() {
+    if (desktopEnv('MOTIQ_DESKTOP') === '1') return desktopEnv('EXPO_PUBLIC_XAI_PROXY').replace(/\/$/, '');
     return (process.env.EXPO_PUBLIC_XAI_PROXY ?? '').replace(/\/$/, '');
   },
   get voiceModel() {

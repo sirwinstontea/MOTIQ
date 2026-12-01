@@ -21,8 +21,8 @@
   <a href="https://github.com/sirwinstontea/MOTIQ/stargazers"><img src="https://img.shields.io/github/stars/sirwinstontea/MOTIQ?style=flat" alt="GitHub stars"></a>
   <a href="https://github.com/sirwinstontea/MOTIQ/commits/main"><img src="https://img.shields.io/github/last-commit/sirwinstontea/MOTIQ" alt="Last commit"></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
-  <img src="https://img.shields.io/badge/Expo_SDK-58-000020?logo=expo&logoColor=white" alt="Expo SDK 58">
-  <img src="https://img.shields.io/badge/React_Native-0.88-61DAFB?logo=react&logoColor=black" alt="React Native 0.88">
+  <img src="https://img.shields.io/badge/Desktop-Electron-47848F?logo=electron&logoColor=white" alt="Electron desktop">
+  <img src="https://img.shields.io/badge/UI-React_Native_Web-61DAFB?logo=react&logoColor=black" alt="React Native Web">
   <img src="https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/Event_robot-UR5e-1F4E79" alt="Event demonstration: Universal Robots UR5e">
   <img src="https://img.shields.io/badge/Sim-RoboDK_%7C_URSim-5B5B5B" alt="RoboDK and URSim">
@@ -37,11 +37,11 @@ Programming a robot can take longer than the task itself. Even a simple change m
 
 **MOTIQ makes robot interaction a conversation.** Describe what you want, or demonstrate it, and the app turns your intent into a proposed sequence of actions. Through voice interaction, you can clarify the task, review the plan, and approve what happens next—from one interface designed to work across compatible robotic platforms.
 
-Our vision is simple: **describe it, preview it in simulation, confirm it, then execute it on the physical robot.** RoboDK provides a space to inspect the intended behavior before authorizing hardware execution through a properly configured integration. Simulation supports that review; it does not replace physical safety checks.
+Our vision is simple: **describe it or show it once, run it in simulation, and move the physical robot only after you agree.** RoboDK checks the move. Simulation does not ask for that approval, and it does not replace a physical safety check.
 
 We demonstrated app-based control with a physical UR5e. We’re building toward a broader goal: making robotic automation easier to adapt, easier to understand, and accessible without starting from scratch every time the robot or task changes.
 
-MOTIQ is an end-to-end robot control stack driven by natural language and demonstration. You talk to **Motion**, a real-time Grok voice agent running in a React Native app on a tablet. Motion plans the task, asks for your approval, runs it through a typed and safety-gated controller, looks through a camera to confirm the result, and reports back. Show it a task on video and it writes a skill you can review, edit and run again.
+MOTIQ is a desktop app. You talk to **Motion**, or show a task once. That becomes a skill, runs in simulation on this computer without a spoken yes, and is saved so you can run it again. A real arm moves only after you agree. The arm can be any robot RoboDK can simulate. Show it a task on video and it writes the same kind of skill.
 
 During the event, we connected and controlled a **physical Universal Robots UR5e from the app**. The UR5e, a wrist-mounted Intel RealSense camera and a four-object tabletop scene form the reference cell; UR5e is the demonstrated integration, not the intended limit of robot compatibility.
 
@@ -104,9 +104,8 @@ https://github.com/user-attachments/assets/c433b312-f28f-40be-991c-45dd7797bb21
 
 ```text
 "What do you see?"
-"Put the orange screw in the blue bucket."     → Motion proposes a plan and waits for your yes
-"Yes."                                         → the arm finds, picks, places and verifies
-"Move the arm 5 cm up and back down."
+"Put the orange screw in the blue bucket."     → simulation does it and saves the skill
+"Move the arm 5 cm up and back down."          → a real arm asks first; simulation does not
 "Run the handover skill."
 "In the pick skill, use the green ring instead."
 "Stop!"                                        → never locked, halts everything
@@ -114,12 +113,12 @@ https://github.com/user-attachments/assets/c433b312-f28f-40be-991c-45dd7797bb21
 
 ## Architecture
 
-Each layer sits behind a small contract, so the tablet never needs to know which robot, simulator or model is behind it.
+Each layer sits behind a small contract. The desktop app starts the local services and does not ask you which port they use.
 
 ```mermaid
 flowchart TB
-    subgraph tablet["Tablet or phone (Expo Go)"]
-        app["groky-app<br/>Motion, cameras, skills, history"]
+    subgraph desk["Desktop Electron (or optional Expo Go)"]
+        app["groky-app UI<br/>Motion, cameras, skills, history"]
     end
 
     subgraph xai["xAI cloud"]
@@ -185,10 +184,14 @@ sequenceDiagram
     participant Ctrl as Controller
 
     User->>Motion: "Put the orange screw in the blue bucket"
-    Motion->>Motion: propose_plan, arm tools stay locked
-    Motion-->>User: Says the plan, asks for a yes
-    User->>Motion: "Yes"
-    Motion->>Bridge: POST /tools/pick_and_place
+    Motion->>Motion: propose_plan
+    alt simulation
+        Motion->>Bridge: POST /tools/pick_and_place
+    else real arm
+        Motion-->>User: Asks for a yes
+        User->>Motion: "Yes"
+        Motion->>Bridge: POST /tools/pick_and_place
+    end
     Bridge->>Vision: GET /state/arm
     alt object not in view
         Bridge->>Ctrl: move_to_target (look poses)
@@ -244,8 +247,8 @@ Every folder has its own README with a file-level guide.
 
 | Piece | Needs |
 |---|---|
-| Client | A phone or tablet with [Expo Go](https://expo.dev/go). This is the intended client. |
-| Dev laptop | Node.js 20+ and npm, to run Metro |
+| Client | Motiq Desktop ([`desktop/`](desktop/README.md)). Optional Expo Go remains for mobile experiments only. |
+| Dev laptop | Node.js 22+ and npm, to run the desktop app from a clone |
 | Robot PC | Python 3.10–3.12 recommended, ffmpeg (optional, `imageio-ffmpeg` is the fallback) |
 | API key | An xAI key for voice. Vision and planning also accept an OpenRouter key. |
 | Camera (optional) | Intel RealSense D415/D435 or any webcam. `--mode synthetic` runs without one. |
@@ -256,84 +259,47 @@ Every folder has its own README with a file-level guide.
 
 ## Desktop app (Windows / macOS / Linux)
 
-For a full-control workstation on **your PC** (UI + local backends, RoboDK sim by default, no Expo Go required), see [`desktop/README.md`](desktop/README.md).
+For a full-control workstation on **your PC** (UI + local backends, Mock until you pick RoboDK, no Expo Go required), see [`desktop/README.md`](desktop/README.md).
 
 - Unsigned installers via Electron (`MotiqSetup.exe`, `.dmg`, AppImage).
 - **Objects** wizard: register your own item names (YOLO-World; training stays optional in Colab).
 - **Import RoboDK**: bring any library `.robot` / `.rdk` into `robodk_sim` with one gesture.
-- Voice / video skills execute as named moves in RoboDK. Physical multi-brand control is out of scope for the desktop path.
+- Voice or video becomes a skill and runs in Mock or RoboDK without an extra approval. A real arm moves only after you approve it, and RoboDK checks the move.
 
 ```bash
 cd desktop && npm install && npm start
 # or build: npm run dist:win | dist:mac | dist:linux
 ```
 
-## Install
+## Download
 
-There are three ways in. The **Windows `.exe` installer** (from Releases, or built yourself) and **`MOTIQ.bat` / `./motiq.sh`** open the **same setup wizard**; only the install packaging differs. You can switch between these later.
+No GitHub Release is published yet. Desktop CI builds `MotiqSetup.exe` (Windows, per-user, no admin), an arm64 `.dmg` plus zip (macOS), and an AppImage (Linux). A `v*` tag is what publishes those files to [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Until that tag exists, run Motiq from a clone. The first-run wizard is three screens: API key (optional), camera, and arm. The arm starts as **Mock**, which needs no RoboDK. Closing Motiq stops the local stack.
 
-| Way | Who it’s for | Needs |
+| Way | Who it is for | Needs |
 |---|---|---|
-| **Windows installer** (`.exe`) | End users on Windows | Nothing to run it (no admin). Building it needs [uv](https://docs.astral.sh/uv/) + [Inno Setup 6.3+](https://jrsoftware.org/isdl.php) |
-| **Without the installer** | Windows / macOS / Linux from a clone | Python 3.10+ (or [uv](https://docs.astral.sh/uv/)) to start the wizard |
-| **By hand** | Developers | Python 3.10–3.12, Node.js 20+ — see [Quick start](#quick-start) |
-
-The wizard asks one question per screen (robot arm, how it runs, tool, camera, AI key, language, device, speed limit), then installs Python 3.12, the packages and the app, writes config, starts every service and opens MOTIQ. **Just try it** / **I don't know yet** on the first screen skips the questions and opens the app with its built-in simulated arm.
-
-Change any answer later in the launcher's **Settings** (Start menu → *MOTIQ Settings* after an `.exe` install, `MOTIQ.bat --setup` / `./motiq.sh --setup`, or **Settings → Reconfigure MOTIQ** inside the app). See [`launcher/`](launcher) and [`installer/`](installer).
-
-### Windows — same experience as downloading from GitHub
-
-Building `MOTIQ-Setup.exe` locally produces the **same installer** you would download from [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Running that `.exe` is the full install experience (copies into `%LOCALAPPDATA%\Programs\MOTIQ`, Start menu + desktop shortcuts, then opens the setup wizard). Until a Release is published, build it yourself:
-
-```powershell
-git clone https://github.com/sirwinstontea/MOTIQ.git
-cd MOTIQ
-# Needs: uv (https://docs.astral.sh/uv/) and Inno Setup 6.3+ (https://jrsoftware.org/isdl.php)
-powershell -ExecutionPolicy Bypass -File installer\build.ps1
-.\installer\dist\MOTIQ-Setup.exe
-```
-
-Or, if a Release already has the artifact: download `MOTIQ-Setup.exe` and run it — no clone, no build tools.
-
-**Without building the `.exe`** (same wizard, but runs from your clone — no Inno install / shortcuts):
-
-```powershell
-git clone https://github.com/sirwinstontea/MOTIQ.git
-cd MOTIQ
-.\MOTIQ.bat
-```
-
-Needs Python 3.10+ on PATH (or `uv`). Extra flags: `MOTIQ.bat --setup`, `MOTIQ.bat --stop`.
-
-### macOS / Linux — no `.exe`; same wizard via the shell launcher
-
-There is no Inno/`MOTIQ-Setup.exe` on macOS or Linux. Clone the repo and run the shell launcher — you get the **same setup wizard and stack**, living in the clone folder (not a system-wide installer):
+| **Desktop installer** | End users, after a version tag | [Releases](https://github.com/sirwinstontea/MOTIQ/releases). Unsigned builds may warn on first launch. |
+| **Desktop from a clone** | Use it now | Node 22+. The packaged app downloads its own Python; a clone can use the local venvs. See [`desktop/README.md`](desktop/README.md). |
 
 ```bash
 git clone https://github.com/sirwinstontea/MOTIQ.git
-cd MOTIQ
-chmod +x motiq.sh
-./motiq.sh
+cd MOTIQ/desktop
+npm install
+npm run build:web
+npm start                 # Electron + local mock/RoboDK stack
+# installers: npm run dist:linux | dist:win | dist:mac
 ```
-
-Needs Python 3.10+ (or `uv`). Extra flags: `./motiq.sh --setup`, `./motiq.sh --stop`.
 
 ## Quick start
 
-### 1. App only (simulated robots)
+### 1. Desktop app (simulated robots)
 
-This takes a few minutes and needs no robot PC.
+Needs no robot PC. Prefer Mock backend on first run if RoboDK is not installed.
 
 ```bash
 git clone https://github.com/sirwinstontea/MOTIQ.git
-cd MOTIQ/groky-app
-npm install
-cp .env.example .env        # set EXPO_PUBLIC_XAI_API_KEY
-npx expo start              # scan the QR code with Expo Go
+cd MOTIQ/desktop
+npm install && npm run build:web && npm start
 ```
-
-With `EXPO_PUBLIC_ARM_URL` empty, the arm runs in the in-app simulator. An empty `EXPO_PUBLIC_DOG_URL` also leaves the existing dog UI in mock mode; this does not provide a physical CyberDog integration. On venue Wi-Fi, use `npx expo start --tunnel`.
 
 ### 2. Controller demo (no app, no camera)
 
@@ -345,6 +311,8 @@ python -m robot_control.cli demo --backend mock --task examples/pick_place.json
 ```
 
 ### 3. Full simulated stack
+
+The desktop app starts this stack itself. You do not edit a `.env` file or open these ports. The commands below are for running the pieces by hand.
 
 Install both environments once, from the repo root:
 
@@ -369,14 +337,14 @@ python computer-vision-to-app\run.py all --mode synthetic
 
 # 2. Controller
 cd robot_controller
-.venv\Scripts\python -m robot_control.cli serve --backend mock --detector vision_file --vision-file runs\vision_bridge.json
+.venv\Scripts\python -m robot_control.cli serve --backend mock --detector mock
 
 # 3. Bridge
 $env:BRIDGE_KEY = "pick-a-long-secret"
 robot_controller\.venv\Scripts\python bridge\motiq_bridge.py --vision http://127.0.0.1:8000
 ```
 
-Then point the app at the robot PC. Use its **LAN IP**: `127.0.0.1` on a phone means the phone.
+The optional Expo client is the one that points at a robot PC by its LAN IP. The desktop app does not. `127.0.0.1` on a phone means the phone.
 
 ```bash
 # groky-app/.env
@@ -387,7 +355,7 @@ EXPO_PUBLIC_VISION_SERVER=http://192.168.x.x:8000
 EXPO_PUBLIC_TEACH_SERVER=http://192.168.x.x:8001
 ```
 
-Restart with `npx expo start -c`, because `EXPO_PUBLIC_*` values are built into the bundle. To check the connection, open `http://192.168.x.x:8000/health` in the tablet's browser.
+The Expo client needs a restart with `npx expo start -c`, because `EXPO_PUBLIC_*` values are built into that bundle. To check the connection, open `http://192.168.x.x:8000/health` in the phone's browser. The desktop app does not use this file.
 
 ### 4. RoboDK digital twin
 
@@ -402,7 +370,7 @@ See [`robot_controller`](robot_controller) for URSim sync and the live dashboard
 
 ### After a stop or a fault
 
-The controller latches `CANCELLED` and `FAULT`, and refuses new tasks until an operator resets it **on the robot PC**. The bridge never forwards this call, so the voice agent cannot clear a fault.
+A simulation clears a latched fault on the next skill. A real arm stays latched until an operator resets it **on the robot PC**. The bridge never forwards this call, so a voice command cannot clear a fault on the real arm.
 
 ```bash
 curl -X POST localhost:8765/operator/reset -H 'content-type: application/json' -d '{"operator":"your-name"}'
@@ -485,7 +453,7 @@ Skills come from four places:
 | Camera | **Learn from camera** works out which objects moved where from `/state/arm`. |
 | Video | **Show Motion** or **Upload video** go through `vision/planner`. |
 
-Before a skill runs, the app can dry-run it against a UR5e kinematic model, animate a 2D preview, and check whether the cell can physically do it. Drafts stay drafts until a person approves them. Learned skills are stored in the app and in `computer-vision/data/skills/learned/` on the robot PC.
+Before a skill runs, the app can dry-run it against a UR5e kinematic model, animate a 2D preview, and check whether the cell can physically do it. A learned skill runs in simulation immediately. It moves a real arm only after you approve that run. Learned skills are stored in the app and in `computer-vision/data/skills/learned/` on this computer.
 
 ## Safety
 
@@ -504,7 +472,7 @@ In the app, "real" means a bridge URL is set. Behind that URL, controller tasks 
 
 | Layer | What it does |
 |---|---|
-| Plan approval | Motion must call `propose_plan` and get a spoken or typed yes before any arm motion or `run_skill`, in the simulator as well. Grok cannot approve its own plan. A no, a stop, a new request or 5 minutes ends the approval. |
+| Plan approval | Simulation-only: Motion calls `propose_plan` and the app approves it. No spoken yes. A real arm, or a choice between simulation and the real arm, needs a spoken or typed yes. Grok cannot approve its own real-arm plan. A no, a stop, a new request or 5 minutes ends the approval. |
 | Skill approval | A saved skill needs Skills-tab approval to reach hardware unless **full access** is on. Full access is on at every start. Say "safe mode" to turn it off. Editing a skill drops its approval. |
 | Unmeasured positions | With `NEEDS_VALIDATION`, the default, a real run refuses objects whose position wasn't measured by a calibrated camera. |
 | App checks | Each arm primitive is checked against limits, joint ranges, reach, the base singularity and the table plane before it's sent. |
@@ -567,7 +535,7 @@ RoboDK and URSim integration tests are opt-in with `RUN_ROBODK_TESTS=1` and `RUN
 
 | Symptom | Fix |
 |---|---|
-| App shows "No signal" | Open `http://<pc-ip>:8000/health` on the tablet. Check Wi-Fi isolation and the firewall, use the LAN IP, restart with `npx expo start -c`. |
+| Expo client shows "No signal" | The desktop app does not use this. Open `http://<pc-ip>:8000/health` on the phone. Check Wi-Fi isolation and the firewall, use the LAN IP, restart with `npx expo start -c`. |
 | Show Motion fails | `EXPO_PUBLIC_TEACH_SERVER` must be a LAN IP. Check the teach server log. |
 | Expo Go can't load the app | Join the same Wi-Fi as Metro, or use `npx expo start --tunnel`. |
 | Voice works, the arm doesn't move | Motion is waiting for your yes, the skill needs approval, or `EXPO_PUBLIC_ARM_URL` is empty. |

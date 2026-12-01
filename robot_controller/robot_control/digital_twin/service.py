@@ -20,6 +20,8 @@ from typing import Any, Callable
 
 import numpy as np
 
+from robot_control.paths import robot_controller_root
+
 from . import MODE
 from .config import TwinConfig
 from .frames import joints_rad_to_robodk_deg, point_B_to_R, pose_delta, tabletop_contact_B, ur5e_fk_flange
@@ -29,8 +31,9 @@ from .telemetry import JointSample, StaleTracker, TelemetryError, make_source
 from .vision_client import VisionUnavailable, make_observation_source
 
 LABEL = "MIRROR ONLY — NO PHYSICAL MOTION"
-DEFAULT_LOCK = Path(__file__).resolve().parents[2] / "runs" / "digital_twin.lock"
-DEFAULT_LOG = Path(__file__).resolve().parents[2] / "runs" / "digital_twin" / "diagnostics.jsonl"
+_RC_ROOT = robot_controller_root()
+DEFAULT_LOCK = _RC_ROOT / "runs" / "digital_twin.lock"
+DEFAULT_LOG = _RC_ROOT / "runs" / "digital_twin" / "diagnostics.jsonl"
 LOG_MAX_BYTES = 5 * 1024 * 1024
 
 

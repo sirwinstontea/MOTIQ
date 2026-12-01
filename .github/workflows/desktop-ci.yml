@@ -1,0 +1,144 @@
+# PR smoke for Motiq Desktop. Linux runs the packaged voice/video path.
+# Windows and macOS build the installers on their own runners. They are unsigned.
+name: Desktop CI
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '!desktop/RELEASE_CHECKLIST.md'
+      - 'groky-app/**'
+      - 'computer-vision-to-app/**'
+      - '.github/workflows/desktop-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '!desktop/RELEASE_CHECKLIST.md'
+      - 'groky-app/**'
+      - 'computer-vision-to-app/**'
+      - '.github/workflows/desktop-ci.yml'
+
+jobs:
+  web-and-voice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            groky-app/package-lock.json
+      - name: Build Vite UI (no Expo install required)
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:web
+      - name: Voice to skill tests
+        working-directory: groky-app
+        run: |
+          npm ci
+          npm run test:voice
+          npm run test:voice-skill
+      - name: Runtime helper smoke
+        working-directory: desktop
+        run: |
+          node scripts/test-stack-policy.js
+          node scripts/test-secrets.js
+          node scripts/test-xai-proxy.js
+          node scripts/test-voice-key.js
+          python3 scripts/test-stack-children.py
+          node -e "
+            (async () => {
+            require('module')._cache[require.resolve('electron')] = {
+              exports: { app: { getPath: () => '/tmp/motiq-ci-runtime' } },
+            };
+            const fs = require('fs');
+            const path = require('path');
+            const r = require('./src/runtime.js');
+            if (!r.pbsTriple()) throw new Error('missing triple');
+            if (r.PBS_TAG !== '20261124') throw new Error('unexpected tag');
+            if (typeof r.ensureTrainingPack !== 'function') throw new Error('missing ensureTrainingPack');
+            if (await r.hasTrainingPack('/tmp/does-not-exist')) throw new Error('training pack should start absent');
+            const req = path.join(__dirname, 'requirements-training.txt');
+            if (!fs.existsSync(req)) throw new Error('requirements-training.txt missing');
+            console.log('runtime ok', r.pbsTriple(), r.PBS_PY, 'training_pack_api=ok');
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
+          "
+      - name: Packaged AppImage smoke
+        working-directory: desktop
+        run: |
+          npx electron-builder --linux AppImage --publish never
+          xvfb-run -a bash scripts/smoke-appimage.sh
+      - name: Packaged AppImage voice/video E2E
+        working-directory: desktop
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          xvfb-run -a bash scripts/smoke-appimage-e2e.sh
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Build MotiqSetup.exe
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:web
+          npx electron-builder --win nsis --publish never
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: motiq-windows
+          if-no-files-found: error
+          path: |
+            desktop/dist/MotiqSetup-*.exe
+            desktop/dist/latest.yml
+            desktop/dist/*.blockmap
+
+  build-macos:
+    runs-on: macos-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Build MOTIQ.dmg and zip
+        working-directory: desktop
+        run: |
+          # Electron's postinstall downloads its zip and often answers HTTP 500.
+          ok=0
+          for attempt in 1 2 3; do
+            if npm ci; then ok=1; break; fi
+            echo "npm ci failed (attempt $attempt)"
+            rm -rf node_modules
+            sleep $((attempt * 10))
+          done
+          test "$ok" = 1
+          npm run build:web
+          npx electron-builder --mac --publish never
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: motiq-macos
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/latest-mac.yml
+            desktop/dist/*.blockmap

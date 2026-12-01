@@ -36,14 +36,16 @@ export default function Talk({ voice, level, wide, mobile, camera, stopButton }:
 
   const live = voice.status !== 'off';
   const lastGrok = voice.lines.findLast((l) => l.kind === 'grok');
-  const headline = lastGrok?.kind === 'grok' ? lastGrok.text : 'How can I help you today?';
+  const headline = lastGrok?.kind === 'grok' ? lastGrok.text : voice.localOnly ? 'Type what the arm should do.' : 'How can I help you today?';
 
   const onMic = () => {
     if (!live || !voice.mic) voice.start();
     else voice.setMuted(!voice.muted);
   };
   const status = !live
-    ? caption.off
+    ? voice.localOnly
+      ? 'Type a task'
+      : caption.off
     : !voice.mic
       ? 'Text chat · tap the mic to talk'
       : voice.muted
@@ -55,7 +57,7 @@ export default function Talk({ voice, level, wide, mobile, camera, stopButton }:
       <View style={[s.stage, !mobile && s.stageGlow, typing && { paddingBottom: 0 }]}>
         {logOpen ? (
           <View style={{ flex: 1, alignSelf: 'stretch' }}>
-            <Log lines={voice.lines} live={live} onSend={voice.say} />
+            <Log lines={voice.lines} live={live} localOnly={voice.localOnly} onSend={voice.say} />
           </View>
         ) : (
           <>

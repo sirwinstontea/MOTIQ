@@ -18,7 +18,7 @@ python computer-vision-to-app/run.py all
 python computer-vision-to-app/run.py all --mode synthetic     # no camera
 ```
 
-This installs packages into `computer-vision/.venv` the first time, writes the server addresses into `groky-app/.env`, then starts the vision and teach servers. Restart the app with `npx expo start -c` and open **Cameras**.
+This installs packages into `computer-vision/.venv` the first time, writes the server addresses into `groky-app/.env`, then starts the vision and teach servers. Prefer Motiq Desktop (`desktop/npm start`); for optional Expo Go, restart with `npx expo start -c` and open **Cameras**.
 
 ## Commands
 

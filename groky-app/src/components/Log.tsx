@@ -5,9 +5,9 @@ import type { Line } from '../voice/types';
 import { Colors, radius, type, useStyles, useTheme } from '../theme';
 
 // live = a Grok session is running; typing while it's off starts a text-only one
-type Props = { lines: Line[]; live: boolean; onSend: (t: string) => void };
+type Props = { lines: Line[]; live: boolean; localOnly?: boolean; onSend: (t: string) => void };
 
-export default function Log({ lines, live, onSend }: Props) {
+export default function Log({ lines, live, localOnly, onSend }: Props) {
   const { c } = useTheme();
   const s = useStyles(makeStyles);
   const [draft, setDraft] = useState('');
@@ -39,7 +39,9 @@ export default function Log({ lines, live, onSend }: Props) {
         renderItem={({ item }) => <Row line={item} />}
         onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
         contentContainerStyle={{ paddingVertical: 8, gap: 8 }}
-        ListEmptyComponent={<Text style={s.empty}>Nothing yet. Say or type hi.</Text>}
+        ListEmptyComponent={
+          <Text style={s.empty}>{localOnly ? 'Type a task, such as put the screw in the bucket.' : 'Nothing yet. Say or type hi.'}</Text>
+        }
       />
 
       <View style={s.input}>
@@ -47,7 +49,7 @@ export default function Log({ lines, live, onSend }: Props) {
           value={draft}
           onChangeText={setDraft}
           onSubmitEditing={send}
-          placeholder={live ? 'Type instead of talking' : 'Type to chat with Motion'}
+          placeholder={localOnly ? 'Type a task' : live ? 'Type instead of talking' : 'Type to chat with Motion'}
           placeholderTextColor={c.faint}
           style={s.field}
           returnKeyType="send"

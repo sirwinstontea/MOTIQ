@@ -2,6 +2,7 @@
 //
 // Every arm primitive goes through runArm(): checked and predicted by applyArm(), then simulated or sent to the
 // bridge. The prediction is committed afterwards, overridden by whatever pose the bridge reports.
+import { activeArmModel, isTemplateArm, jogMove, otherArmJogMessage, sketchDefersToBridge } from '../lib/activeArm';
 import env from '../lib/config';
 import template from '../skills/templates/pick_place_ur5e.json';
 import type { EnvObject } from '../skills/schema';
@@ -55,8 +56,22 @@ export async function runArm(
   opts: ArmOpts = defaultOpts,
 ) {
   if (typeof params.target === 'string') params = { ...params, target: resolveObject(params.target) ?? params.target };
+  const model = opts.model ?? activeArmModel();
+  // Step and joint jogs exist for the UR5e. Another arm uses named moves (home, pick, place).
+  if (send && !isTemplateArm(model) && jogMove(id)) {
+    return { ok: false, error: otherArmJogMessage(), refused: true };
+  }
   const out = applyArm(id, params, state, world, opts);
-  if (!out.ok) return { ok: false, error: out.error, refused: true };
+  if (!out.ok) {
+    // The sketch is the UR5e. A named move for another arm is checked by RoboDK.
+    if (send && sketchDefersToBridge(model, out.error, true)) {
+      const res = await send(id.toLowerCase(), params);
+      if (!res.ok) return res;
+      state = syncFromBridge(state, res);
+      return { did: out.error, ...res, ok: true };
+    }
+    return { ok: false, error: out.error, refused: true };
+  }
 
   if (!send) {
     await sleep(Math.min(2500, 300 + out.seconds * 400));

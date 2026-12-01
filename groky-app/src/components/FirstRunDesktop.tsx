@@ -4,13 +4,16 @@ import { isMotiqDesktop } from '../lib/desktopConfig';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { Button, Segmented } from './ui';
 
-/** First-run wizard for the Electron desktop shell (API key + RoboDK/backend + camera mode). */
+type Step = 0 | 1 | 2;
+
+/** First-run wizard — P5: API key → camera → arm (default simulation). At most 3 screens. */
 export default function FirstRunDesktop() {
   const { c } = useTheme();
   const s = useStyles(makeStyles);
   const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<Step>(0);
   const [key, setKey] = useState('');
-  const [backend, setBackend] = useState<'robodk_sim' | 'mock'>('robodk_sim');
+  const [backend, setBackend] = useState<'robodk_sim' | 'mock'>('mock');
   const [visionMode, setVisionMode] = useState('synthetic');
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,50 +43,77 @@ export default function FirstRunDesktop() {
     setOpen(false);
   };
 
+  const titles = ['Voice API key', 'Camera', 'Arm'] as const;
+  const bodies = [
+    'Optional. You can add it later in Settings.',
+    'Synthetic needs no camera.',
+    'Mock runs on this computer. RoboDK is optional.',
+  ] as const;
+
   return (
     <Modal visible animationType="fade" transparent>
       <View style={s.scrim}>
         <View style={s.card}>
-          <Text style={s.title}>Welcome to MOTIQ Desktop</Text>
-          <Text style={s.body}>
-            Full control on this PC: local bridge, vision (inference only — no training), teach, and RoboDK simulation.
-            Paste your xAI API key to enable voice. Install RoboDK separately for the default sim backend.
-          </Text>
-          {!!hint && <Text style={s.hint}>{hint}</Text>}
-          <Text style={s.label}>xAI API key</Text>
-          <TextInput
-            style={s.input}
-            value={key}
-            onChangeText={setKey}
-            placeholder="xai-..."
-            placeholderTextColor={c.faint}
-            autoCapitalize="none"
-            autoCorrect={false}
-            secureTextEntry
-          />
-          <Text style={s.label}>Simulation backend</Text>
-          <Segmented
-            value={backend}
-            onChange={(v) => setBackend(v as 'robodk_sim' | 'mock')}
-            options={[
-              { id: 'robodk_sim', label: 'RoboDK' },
-              { id: 'mock', label: 'Mock' },
-            ]}
-          />
-          <Text style={s.label}>Camera</Text>
-          <Segmented
-            value={visionMode}
-            onChange={setVisionMode}
-            options={[
-              { id: 'synthetic', label: 'Synthetic' },
-              { id: 'webcam', label: 'Webcam' },
-              { id: 'realsense', label: 'RealSense' },
-            ]}
-          />
+          <Text style={s.stepLabel}>{step + 1} / 3</Text>
+          <Text style={s.title}>{titles[step]}</Text>
+          <Text style={s.body}>{bodies[step]}</Text>
+
+          {step === 0 && (
+            <>
+              <Text style={s.label}>xAI API key</Text>
+              <TextInput
+                style={s.input}
+                value={key}
+                onChangeText={setKey}
+                placeholder="xai-... (optional)"
+                placeholderTextColor={c.faint}
+                autoCapitalize="none"
+                autoCorrect={false}
+                secureTextEntry
+              />
+            </>
+          )}
+
+          {step === 1 && (
+            <>
+              <Text style={s.label}>Camera</Text>
+              <Segmented
+                value={visionMode}
+                onChange={setVisionMode}
+                options={[
+                  { id: 'synthetic', label: 'Synthetic' },
+                  { id: 'webcam', label: 'Webcam' },
+                  { id: 'realsense', label: 'RealSense' },
+                ]}
+              />
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              {backend === 'robodk_sim' && !!hint && <Text style={s.hint}>{hint}</Text>}
+              <Text style={s.label}>Arm backend</Text>
+              <Segmented
+                value={backend}
+                onChange={(v) => setBackend(v as 'robodk_sim' | 'mock')}
+                options={[
+                  { id: 'mock', label: 'Mock' },
+                  { id: 'robodk_sim', label: 'RoboDK' },
+                ]}
+              />
+            </>
+          )}
+
           <View style={s.actions}>
-            <Button label="Continue" icon="checkmark" variant="primary" loading={busy} onPress={save} />
+            {step > 0 && (
+              <Button label="Back" variant="ghost" disabled={busy} onPress={() => setStep((step - 1) as Step)} />
+            )}
+            {step < 2 ? (
+              <Button label="Next" icon="arrow-forward" variant="primary" onPress={() => setStep((step + 1) as Step)} />
+            ) : (
+              <Button label="Start Motiq" icon="checkmark" variant="primary" loading={busy} onPress={save} />
+            )}
           </View>
-          <Text style={s.hint}>Unsigned build — OS may warn on first launch. Training notebooks are not installed.</Text>
         </View>
       </View>
     </Modal>
@@ -109,6 +139,7 @@ const makeStyles = (c: Colors) =>
       borderWidth: 1,
       borderColor: c.line,
     },
+    stepLabel: { ...type.overline, color: c.faint },
     title: { ...type.title, color: c.text, fontFamily: fonts.semibold },
     body: { ...type.body, color: c.dim, lineHeight: 20 },
     hint: { ...type.caption, color: c.faint, lineHeight: 16 },
@@ -122,5 +153,5 @@ const makeStyles = (c: Colors) =>
       color: c.text,
       fontFamily: fonts.mono,
     },
-    actions: { marginTop: 8 },
+    actions: { marginTop: 8, flexDirection: 'row', gap: 8, justifyContent: 'flex-end' },
   });

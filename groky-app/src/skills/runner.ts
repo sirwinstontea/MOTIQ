@@ -1,9 +1,13 @@
 // Executes a skill step by step: DETECT / VERIFY look through the camera (or the simulator), everything else runs
 // its primitive_sequence. Failure policies and the safety gates from the skill file are applied here.
-import { armPhysical, armSend, bridgeIsSim, devices, runTool, setArmTargetReal, stopDevice } from '../devices';
+import { armPhysical, armSend, bridgeIsSim, devices, ping, runTool, setArmTargetReal, stopDevice } from '../devices';
+import { isTemplateArm, otherArmSimMessage, simulationRunsThisArm } from '../lib/activeArm';
+import { retargetTaughtSkill } from './fromVoice';
+import { taughtPickIds } from './taught';
 import { armState, armWorld, detect, runArm, setWorld, syncArmFromBridge, verify } from '../robot/runtime';
 import { worldFromEnv } from '../robot/arm';
 import { verifyCheck } from './dryrun';
+import { armMissingHint, isMotiqDesktop } from '../lib/desktopConfig';
 import { armOpts, CELL_OBJECTS, deviceOf, physicalArmProblems, physicalBlock, touchSimSequence } from './index';
 import type { PrimitiveCall, SkillDoc, SkillStep } from './schema';
 
@@ -12,6 +16,12 @@ export type Token = { cancelled: boolean };
 export type Progress = { step: number; prim: number | null };
 
 type Res = { ok: boolean; error?: string; note?: string; refused?: boolean };
+
+function explainUnknownObject(error: string | undefined, target?: string): string | undefined {
+  if (!error || !/isn't an object the arm knows/i.test(error)) return error;
+  if (target && taughtPickIds().includes(target)) return 'Open Motiq again to use the new names.';
+  return error;
+}
 
 const wait = (ms: number, token: Token) =>
   new Promise<void>((resolve) => {
@@ -27,13 +37,20 @@ export type RunTarget = 'sim' | 'real' | 'robot';
 
 type Callbacks = { progress: (p: Progress) => void; result: (i: number, r: StepResult) => void };
 
-export async function runSkill(doc: SkillDoc, token: Token, on: Callbacks, target?: RunTarget) {
-  if (target !== 'robot') return runSkillOn(doc, token, on, target);
-  const problems = physicalArmProblems(doc);
+export async function runSkill(
+  doc: SkillDoc,
+  token: Token,
+  on: Callbacks,
+  target?: RunTarget,
+  skipFileApproval = false,
+) {
+  const aimed = retargetTaughtSkill(doc);
+  if (target !== 'robot') return runSkillOn(aimed, token, on, target, skipFileApproval);
+  const problems = physicalArmProblems(aimed);
   if (problems.length) return { ok: false, state: 'failed' as const, error: problems[0], results: [] };
   setArmTargetReal(true);
   try {
-    return await runSkillOn(doc, token, on, target);
+    return await runSkillOn(aimed, token, on, target, skipFileApproval);
   } finally {
     setArmTargetReal(false);
   }
@@ -44,13 +61,26 @@ async function runSkillOn(
   token: Token,
   on: { progress: (p: Progress) => void; result: (i: number, r: StepResult) => void },
   target?: RunTarget,
+  skipFileApproval = false,
 ): Promise<{ ok: boolean; state: 'done' | 'failed' | 'stopped'; error?: string; results: StepResult[] }> {
   const device = deviceOf(doc);
   if ((target === 'real' || target === 'robot') && !devices[device].url)
-    return { ok: false, state: 'failed', error: 'no arm bridge connected (EXPO_PUBLIC_ARM_URL)', results: [] };
+    return { ok: false, state: 'failed', error: armMissingHint(isMotiqDesktop()), results: [] };
   const real = target === 'sim' ? false : !!devices[device].url;
+  if (real && device === 'arm' && !isTemplateArm(doc.robot?.model)) {
+    const health = await ping('arm');
+    const reported = String((health.info as { model?: string } | undefined)?.model ?? '');
+    if (reported && !simulationRunsThisArm(doc.robot?.model, reported)) {
+      return {
+        ok: false,
+        state: 'failed',
+        error: otherArmSimMessage(doc.robot?.model ?? 'this arm', reported),
+        results: [],
+      };
+    }
+  }
   // 'robot' = the physical arm: the real-robot approval applies even though the bridge runs SIM=1
-  const blocked = physicalBlock(doc, real, real && bridgeIsSim(device) && target !== 'robot');
+  const blocked = physicalBlock(doc, real, real && bridgeIsSim(device) && target !== 'robot', skipFileApproval);
   if (blocked) return { ok: false, state: 'failed', error: blocked, results: [] };
 
   const opts = armOpts(doc);
@@ -81,7 +111,7 @@ async function runSkillOn(
     // sees the object. Picks then go to the controller's taught spot, so no measured position is needed here.
     if (device === 'arm' && real) {
       const r = await runTool('arm_find', { object: target });
-      return { ok: r.ok, note: typeof r.did === 'string' ? r.did : undefined, error: r.ok ? undefined : String(r.error ?? 'not found'), refused: !!r.refused };
+      return { ok: r.ok, note: typeof r.did === 'string' ? r.did : undefined, error: r.ok ? undefined : explainUnknownObject(String(r.error ?? 'not found'), target), refused: !!r.refused };
     }
     const d = await detect(target, real);
     if (!d.ok) return { ok: false, error: d.error };
@@ -150,7 +180,7 @@ async function runSkillOn(
       return {
         ok: r.ok,
         note: typeof r.did === 'string' ? r.did : undefined,
-        error: r.ok ? undefined : String(r.error ?? r.status ?? 'failed'),
+        error: r.ok ? undefined : explainUnknownObject(String(r.error ?? r.status ?? 'failed'), step.target),
         refused: !!r.refused,
       };
     }

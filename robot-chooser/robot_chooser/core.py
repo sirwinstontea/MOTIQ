@@ -264,6 +264,70 @@ def _pydantic_msg(e: ValidationError) -> str:
     return "; ".join(f"{'.'.join(str(x) for x in err['loc']) or 'value'}: {err['msg']}" for err in e.errors())
 
 
+def _pose_xyz(target) -> list[float] | None:
+    pose = target.get("pose_m_rad") if isinstance(target, dict) else None
+    if not isinstance(pose, (list, tuple)) or len(pose) < 3:
+        return None
+    try:
+        return [round(float(pose[0]), 5), round(float(pose[1]), 5), round(float(pose[2]), 5)]
+    except (TypeError, ValueError):
+        return None
+
+
+def _pose_y(target) -> float | None:
+    pose = target.get("pose_m_rad") if isinstance(target, dict) else None
+    if not isinstance(pose, (list, tuple)) or len(pose) < 2:
+        return None
+    try:
+        return float(pose[1])
+    except (TypeError, ValueError):
+        return None
+
+
+def _grasp_ys(objs: dict, targets: dict) -> list[float]:
+    found = []
+    for obj in objs.values():
+        if not isinstance(obj, dict):
+            continue
+        y = _pose_y(targets.get(obj.get("grasp_target")))
+        if y is not None:
+            found.append(y)
+    return found
+
+
+def _free_spot_y(taken: list[float]) -> float | None:
+    """The next Y in the demo row that is not on another grasp, inside the cell."""
+    if not taken:
+        right = left = 0.0
+    else:
+        right, left = max(taken), min(taken)
+    for direction, start in ((1.0, right), (-1.0, left)):
+        y = start
+        for _ in range(6):
+            y = round(y + direction * 0.08, 4)
+            if y < -0.38 or y > 0.38:
+                break
+            if all(abs(y - other) >= 0.07 for other in taken):
+                return y
+    return None
+
+
+def _pick_donor(objs: dict, targets: dict) -> dict | None:
+    for obj in objs.values():
+        if not isinstance(obj, dict):
+            continue
+        names = [obj.get("approach_target"), obj.get("grasp_target"), obj.get("lift_target")]
+        if all(isinstance(name, str) and _pose_y(targets.get(name)) is not None for name in names):
+            return obj
+    return None
+
+
+def _pose_at_y(target: dict, y: float) -> dict:
+    pose = [round(float(v), 5) for v in target["pose_m_rad"]]
+    pose[1] = round(y, 5)
+    return {"pose_m_rad": pose}
+
+
 # --------------------------------------------------------------------------------------------------
 # Chooser
 # --------------------------------------------------------------------------------------------------
@@ -602,6 +666,16 @@ class Chooser:
             unknown_ws = set(new.workspace_overrides) - {r.id for r in cat.robots}
             if unknown_ws:
                 raise ChooserError("UNKNOWN_ROBOT", f"workspace_overrides for unknown robots: {sorted(unknown_ws)}", 404)
+            # A setup that already runs must not be replaced by one the controller would refuse to start.
+            current = self.evaluate(cat, hw)
+            preview = self.evaluate(cat, new)
+            if current["status"] == "READY" and preview["status"] != "READY":
+                codes = {b["code"] for b in preview["blockers"]}
+                if "MODEL_FILE_MISSING" in codes:
+                    msg = "This arm needs a RoboDK file before that simulation can be used."
+                else:
+                    msg = "That setup is not ready yet."
+                raise ChooserError("NOT_READY", msg, 422)
             return self._commit(cat, new)
 
     # ---------------------------------------------------------------- components (any hardware)
@@ -766,7 +840,7 @@ class Chooser:
         }}
         return state
 
-    # ---- custom objects (class_labels + YOLO-World vocab); taught targets stay from the demo scene
+    # ---- custom objects (class_labels + YOLO-World vocab); a new pickable gets the next free spot
 
     def objects_path(self) -> Path:
         return self.root / "computer-vision" / "data" / "user_objects.json"
@@ -813,7 +887,6 @@ class Chooser:
         with self._lock:
             path = self.objects_path()
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"objects": cleaned}, indent=2) + "\n", encoding="utf-8")
 
             # YOLO-World vocab for open-vocab tracking
             vocab_path = self.vocab_path()
@@ -828,6 +901,7 @@ class Chooser:
                 pass
 
             merged_into = self._merge_object_labels_into_scenes(cleaned)
+            path.write_text(json.dumps({"objects": cleaned}, indent=2) + "\n", encoding="utf-8")
             return {"objects": cleaned, "scenes_updated": merged_into, "vocab_path": str(vocab_path)}
 
     def _merge_object_labels_into_scenes(self, objects: list[dict]) -> list[str]:
@@ -837,8 +911,18 @@ class Chooser:
         cat = self.load_catalog()
         active = cat.get(hw.active_robot)
         candidates: list[Path] = []
+        # The controller loads scene.yaml when it exists, otherwise the example. A saved
+        # object needs a scene file it can be added to. The example itself stays untouched.
+        scene_path = self.ctrl_cfg / "scene.yaml"
+        example = self.ctrl_cfg / "scene.example.yaml"
+        if not scene_path.is_file() and example.is_file():
+            scene_path.write_text(
+                "# generated by robot-chooser from scene.example.yaml so a saved object has a pick spot.\n"
+                + example.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
         # Only mutate generated/active scene files — never scene.example.yaml (BASE_SCENE for arm import).
-        for p in (self.ctrl_cfg / "scene.yaml",):
+        for p in (scene_path,):
             if p.is_file():
                 candidates.append(p)
         if active and active.scene_file:
@@ -846,10 +930,6 @@ class Chooser:
                 p = root / active.scene_file
                 if p.is_file() and p.name != "scene.example.yaml":
                     candidates.append(p)
-
-        # ObjectDef forbids unknown keys (no "description"); keep only schema fields when cloning.
-        _OBJ_KEYS = {"dimensions_m", "mass_kg", "approach_target", "grasp_target", "lift_target",
-                     "class_labels", "station_item", "push"}
 
         seen = set()
         for path in candidates:
@@ -864,21 +944,53 @@ class Chooser:
             objs = data.get("objects")
             if not isinstance(objs, dict):
                 continue
+            targets = data.setdefault("targets", {})
+            if not isinstance(targets, dict):
+                continue
             changed = False
+            taken = _grasp_ys(objs, targets)
+            # The controller loads scene.yaml. Another scene file can hold a copy for the next
+            # rebuild, but the skill's grasp has to be the one the running simulation uses.
+            active_scene = path.name == "scene.yaml"
             for o in objects:
-                if o["id"] in objs and isinstance(objs[o["id"]], dict):
-                    labels = list(dict.fromkeys([*(objs[o["id"]].get("class_labels") or []), *o["class_labels"]]))
-                    objs[o["id"]]["class_labels"] = labels
+                existing = objs.get(o["id"]) if isinstance(objs.get(o["id"]), dict) else None
+                if existing is not None:
+                    labels = list(dict.fromkeys([*(existing.get("class_labels") or []), *o["class_labels"]]))
+                    existing["class_labels"] = labels
+                    if active_scene and existing.get("grasp_target") == f"{o['id']}_grasp":
+                        o["spot"] = "free"
+                        grasp = _pose_xyz(targets.get(existing.get("grasp_target")))
+                        if grasp:
+                            o["grasp_m"] = grasp
                     changed = True
-                elif o["role"] == "pickable" and objs:
-                    # clone first pickable object's targets as placeholders for the new name
-                    donor = next((v for v in objs.values() if isinstance(v, dict)), None)
-                    if donor is None or o["id"] in objs:
-                        continue
-                    clone = {k: v for k, v in donor.items() if k in _OBJ_KEYS and k != "class_labels"}
-                    clone["class_labels"] = list(o["class_labels"])
-                    objs[o["id"]] = clone
-                    changed = True
+                    continue
+                if o["role"] != "pickable":
+                    continue
+                donor = _pick_donor(objs, targets)
+                y = _free_spot_y(taken)
+                if donor is None or y is None:
+                    continue
+                names = {suffix: f"{o['id']}_{suffix}" for suffix in ("approach", "grasp", "lift")}
+                if any(names[suffix] in targets for suffix in names):
+                    continue
+                for suffix, key in (("approach", "approach_target"), ("grasp", "grasp_target"), ("lift", "lift_target")):
+                    targets[names[suffix]] = _pose_at_y(targets[donor[key]], y)
+                objs[o["id"]] = {
+                    "dimensions_m": donor.get("dimensions_m"),
+                    "approach_target": names["approach"],
+                    "grasp_target": names["grasp"],
+                    "lift_target": names["lift"],
+                    "class_labels": list(o["class_labels"]),
+                }
+                if donor.get("mass_kg") is not None:
+                    objs[o["id"]]["mass_kg"] = donor["mass_kg"]
+                taken.append(y)
+                if active_scene:
+                    o["spot"] = "free"
+                    grasp = _pose_xyz(targets.get(names["grasp"]))
+                    if grasp:
+                        o["grasp_m"] = grasp
+                changed = True
             if changed:
                 try:
                     # preserve generated header if present
@@ -953,6 +1065,7 @@ class Chooser:
                         "# Do not edit: change robot-chooser/hardware.yaml or catalog.yaml and re-apply.\n")
                 _write(p, head + dump_yaml(generated[key]))
                 files.append(str(p.relative_to(self.root)).replace("\\", "/"))
+            self._restore_saved_objects()
         else:
             # never leave a previous robot's generated files active (no silent fallback)
             for p in active.values():
@@ -980,6 +1093,30 @@ class Chooser:
         report["generated_at"] = now
         _write(self.hardware_path, render_hardware(hw, report))
         return self.state()
+
+    def _restore_saved_objects(self) -> None:
+        """Put objects the user saved back onto the scene just generated from the template.
+
+        The UR5e cell is rebuilt from scene.example.yaml, which is not edited. Without this,
+        choosing the arm again deletes every object saved in Settings.
+        """
+        path = self.objects_path()
+        if not path.is_file():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return
+        rows = data.get("objects") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return
+        saved = [row for row in rows if isinstance(row, dict) and row.get("id") and row.get("name")]
+        if saved:
+            self._merge_object_labels_into_scenes(saved)
+            try:
+                path.write_text(json.dumps({"objects": saved}, indent=2) + "\n", encoding="utf-8")
+            except OSError:
+                pass
 
 
 # --------------------------------------------------------------------------------------------------

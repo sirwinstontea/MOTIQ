@@ -99,7 +99,20 @@ REFUSED_PRIMITIVES = {"rotate_roll", "rotate_pitch", "move_joints", "move_to_pos
 # small relative step moves the app sends ("move the arm 5 cm up"): run on the PHYSICAL arm via ur_jog
 STEP_MOVES = {"move_left", "move_right", "move_forward", "move_backward", "move_up", "move_down"}
 UR_JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
-TEMPLATE = HERE.parent / "groky-app" / "src" / "skills" / "templates" / "pick_place_ur5e.json"
+TEMPLATE_CANDIDATES = [
+    HERE.parent / "groky-app" / "src" / "skills" / "templates" / "pick_place_ur5e.json",
+    HERE.parent / "computer-vision" / "skill_pick_place_ur5e.json",
+]
+
+
+def _pick_template() -> Path:
+    for p in TEMPLATE_CANDIDATES:
+        if p.is_file():
+            return p
+    return TEMPLATE_CANDIDATES[0]
+
+
+TEMPLATE = _pick_template()
 
 
 def load_direction_mapping() -> dict[str, tuple[int, int]]:
@@ -762,15 +775,15 @@ class Bridge:
         self.active_task: Optional[str] = None
         # Missing ur_jog must not stop the bridge: controller tools still run (NullPhysicalArm).
         self._physical = PhysicalArm.open(sim, sim_arm)
-        # SIM=1 on the UR5e: the physical UR5e as well, for "Run on real arm" (requests with X-Arm-Target: real).
-        # Only camera/force moves (locate, touch, push, small steps): the controller drives the simulation only.
-        real = (PhysicalArm.open(False) if sim and sim_arm == "UR5e" and os.environ.get("REAL_ARM", "1") == "1"
-                else None)
+        # Desktop RoboDK sets REAL_ARM=0 and URSIM=0. The old UR5e shell path still
+        # opens the physical driver and can docker-start URSim when those stay at 1.
+        from sim_mode import open_real_driver, start_ursim
+        real = PhysicalArm.open(False) if open_real_driver(
+            sim, sim_arm, os.environ.get("REAL_ARM", "1")) else None
         self.real_arm = real if isinstance(real, PhysicalArm) else None
-        # SIM=1 on the UR5e: URSim is started / powered on on demand before every motion (see tool())
         self.ursim = (URSimLauncher(os.environ.get("URSIM_CONTAINER", "ursim-ur5e"),
                                     open_ui=os.environ.get("URSIM_OPEN_UI", "1") == "1")
-                      if sim and sim_arm == "UR5e" else None)
+                      if start_ursim(sim, sim_arm, os.environ.get("URSIM", "1")) else None)
         self.directions = load_direction_mapping()
         import threading
         self.search_cancel = threading.Event()   # set by stop: ends an arm-camera search between poses
@@ -1305,6 +1318,15 @@ class Bridge:
             # SIM=1: the objects are RoboDK's station items, which the real camera can't see; the controller runs
             # with its (labelled) mock detector in this mode, see start_stack.sh
             return None
+        # BACKEND=mock: controller uses MockDetector (labelled demo detections). Camera search is optional.
+        try:
+            if (self._get("/health") or {}).get("backend") == "mock":
+                try:
+                    return self.sync_vision(need=oid)
+                except Refused:
+                    return None
+        except Exception:
+            pass
         try:
             return self.sync_vision(need=oid)
         except Refused as e:
@@ -1357,8 +1379,7 @@ class Bridge:
             code = err.get("code", str(r.status_code))
             msg = err.get("message", r.text[:200])
             if code == "FAULT_LATCHED":
-                msg += (" An operator must reset it on the robot PC: "
-                        "curl -X POST localhost:8765/operator/reset -d '{\"operator\":\"<name>\"}'")
+                msg += latched_fault_note(self._physical.sim)
             return {"ok": False, "error": msg, "code": code, "task_id": task_id}
 
         self.active_task = task_id
@@ -1442,9 +1463,11 @@ class Bridge:
         name = name.lower()
         if target == "real" and self._physical.sim:
             return self._real_tool(name, a)
-        if self.ursim and name != "status" and _ARM.get() is None:   # (not for a physical-arm tool)
-            self.ursim.ensure()
-            self._clear_sim_fault()           # SIM=1: start / power on URSim if it isn't ready (raises Refused)
+        if name != "status" and _ARM.get() is None and self._physical.sim:
+            # A simulation fault must not stick. URSim is optional; mock and RoboDK leave it off.
+            if self.ursim:
+                self.ursim.ensure()
+            self._clear_sim_fault()
         if name in ("pick", "pick_object"):
             oid = self.resolve_object(a.get("object") or a.get("target"))
             self.ensure_visible(oid)
@@ -1644,9 +1667,9 @@ class DigitalTwinProxy:
                 data = {"ok": False, "status": "bad_reply", "reason": f"HTTP {r.status_code}"}
             return r.status_code, data
         except httpx.HTTPError as e:
+            log.warning("digital twin unreachable: %s", e.__class__.__name__)
             return 503, {"ok": False, "status": "service_unavailable", "state": "DISCONNECTED",
-                         "reason": "digital twin service not running (robot_controller: python -m "
-                                   f"robot_control.digital_twin.cli serve --config ...): {e.__class__.__name__}"}
+                         "reason": "Digital twin is not running."}
 
 
 def parse_twin_body(body: Any) -> dict:
@@ -1863,6 +1886,18 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
     return app
 
 
+def latched_fault_note(sim: bool) -> str:
+    """What to tell the user when the controller is stuck after a fault.
+
+    A simulation clears that fault on the next command. A real arm does not, and the
+    note for it stays with the operator reset.
+    """
+    if sim:
+        return " Try the skill again."
+    return (" An operator must reset it on the robot PC: "
+            "curl -X POST localhost:8765/operator/reset -d '{\"operator\":\"<name>\"}'")
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--host", default="0.0.0.0")
@@ -1895,9 +1930,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                  "the app sends it as EXPO_PUBLIC_BRIDGE_KEY")
     bridge = Bridge(args.controller, args.vision, args.scene, args.vision_file, args.task_timeout, args.min_conf,
                     sim=args.sim, sim_arm=args.sim_arm)
+    from sim_mode import simulation_label
     log.info("controller=%s vision=%s vision_file=%s arm=%s", bridge.controller, bridge.vision or "-",
-             bridge.vision_file, (("SIMULATION (URSim -> RoboDK)" if args.sim_arm == "UR5e" else f"SIMULATION ({args.sim_arm} in RoboDK)")
-                                     if args.sim else f"physical {bridge.physical.ip}"))
+             bridge.vision_file, simulation_label(args.sim, args.sim_arm, bridge.ursim is not None, bridge.physical.ip))
     twin = DigitalTwinProxy(args.digital_twin, key)
     chooser = RobotChooserProxy(args.robot_chooser)
     uvicorn.run(create_app(bridge, key, twin, chooser), host=args.host, port=args.port, log_level="warning")

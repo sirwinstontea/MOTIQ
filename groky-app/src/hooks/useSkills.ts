@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { bridgeIsSim, devices, stopDevice, ToolResult } from '../devices';
+import { armSimKnown, bridgeIsSim, devices, stopDevice, ToolResult } from '../devices';
 import {
   approved,
   builtinSkills,
@@ -12,7 +12,14 @@ import {
   SkillDoc,
   touched,
 } from '../skills';
-import { skillFromVoice } from '../skills/fromVoice';
+import { activeArmModel, armLabel, rememberActiveArm } from '../lib/activeArm';
+import { armMissingHint, desktopBackend, isMotiqDesktop, voiceKeyMissingHint } from '../lib/desktopConfig';
+import { fullAccess } from '../lib/fullAccess';
+import { learnedSkillRunsNow, runPlacePhrase, voiceMayRun, voiceSkillBriefs } from '../lib/simStack';
+import { robotCatalog, robotCatalogReady } from '../lib/robotCatalog';
+import { retargetTaughtSkill, skillFromVoice, typedSkill } from '../skills/fromVoice';
+import { rememberSkill } from '../skills/remember';
+import { loadTaughtFromCatalog, rememberTaughtObjects } from '../skills/taught';
 import type { VoiceCommand } from '../skills/fromVoice';
 import { generateSkill } from '../skills/generate';
 import { nameSkill } from '../skills/nameSkill';
@@ -60,6 +67,16 @@ function dropVoiceCopies(saved: SkillDoc[]): SkillDoc[] {
 }
 
 export function useSkills() {
+  useEffect(() => {
+    if (!robotCatalogReady()) return;
+    robotCatalog.list().then((r) => {
+      if (!r.ok) return;
+      rememberActiveArm(armLabel(r.robots.find((a) => a.active)));
+    });
+    robotCatalog.listObjects().then((r) => {
+      if (r.ok) rememberTaughtObjects(r.objects);
+    });
+  }, []);
   const { notify } = useNotify();
   const [custom, setCustom] = useState<SkillDoc[]>([]);
   const [reviews, setReviews] = useState<Record<string, Review>>({});
@@ -144,6 +161,7 @@ export function useSkills() {
         return dup;
       }
       const next = touched({ ...doc, app: { ...doc.app, builtin: false } });
+      skillsRef.current = rememberSkill(skillsRef.current, next);
       setCustom((prev) =>
         prev.some((s) => s.skill.id === doc.skill.id)
           ? prev.map((s) => (s.skill.id === doc.skill.id ? next : s))
@@ -187,22 +205,25 @@ export function useSkills() {
         setCustom((prev) => prev.filter((s) => s.skill.id !== id));
       };
       if (cmd.skip) return drop();
-      const doc = skillFromVoice(cmd, id);
-      if (!doc) return;
-      if (findDuplicate(doc, skillsRef.current)) return drop();
-      const isNew = !skillsRef.current.some((s) => s.skill.id === id);
-      setCustom((prev) =>
-        prev.some((s) => s.skill.id === id)
-          ? prev.map((s) =>
-              s.skill.id === id
-                ? { ...doc, skill: { ...doc.skill, created_at: s.skill.created_at, name: aiNames.current[id] ?? doc.skill.name } }
-                : s,
-            )
-          : [...prev, doc],
-      );
-      giveName(doc, cmd.text);
-      if (isNew)
-        notify({ kind: 'ok', title: 'Saved to Skills', body: `"${doc.skill.name}": tap it in the Skills tab to run it again`, silent: true });
+      void (async () => {
+        await loadTaughtFromCatalog();
+        const doc = skillFromVoice(cmd, id, activeArmModel());
+        if (!doc) return;
+        if (findDuplicate(doc, skillsRef.current)) return drop();
+        const isNew = !skillsRef.current.some((s) => s.skill.id === id);
+        setCustom((prev) =>
+          prev.some((s) => s.skill.id === id)
+            ? prev.map((s) =>
+                s.skill.id === id
+                  ? { ...doc, skill: { ...doc.skill, created_at: s.skill.created_at, name: aiNames.current[id] ?? doc.skill.name } }
+                  : s,
+              )
+            : [...prev, doc],
+        );
+        giveName(doc, cmd.text);
+        if (isNew)
+          notify({ kind: 'ok', title: 'Saved to Skills', body: `"${doc.skill.name}": tap it in the Skills tab to run it again`, silent: true });
+      })();
     },
     [notify, giveName],
   );
@@ -239,6 +260,15 @@ export function useSkills() {
         return { ok: false, error };
       };
       if (!doc) return refuse(`no skill called ${id}`);
+      const aimed = retargetTaughtSkill(doc);
+      const running = aimed === doc ? doc : touched(aimed);
+      if (running !== doc) {
+        setDoc(running);
+        skillsRef.current = skillsRef.current.map((s) => (s.skill.id === id ? running : s));
+      }
+      if (via === 'voice' && !voiceMayRun(isMotiqDesktop(), skillsRef.current, id)) {
+        return refuse('That skill is not on this computer.', running.skill.name);
+      }
       if (token.current) return refuse('another skill is already running', doc.skill.name);
 
       const me: Token = { cancelled: false };
@@ -247,7 +277,7 @@ export function useSkills() {
       const device = deviceOf(doc);
       if ((target === 'real' || target === 'robot') && !devices[device].url) {
         token.current = null;
-        return refuse('the real arm is not connected (no arm bridge)', doc.skill.name);
+        return refuse(armMissingHint(isMotiqDesktop()), doc.skill.name);
       }
       const real = target === 'sim' ? false : !!devices[device].url;
       const where: RunTarget = !real ? 'sim' : target === 'robot' ? 'robot' : 'real';
@@ -255,11 +285,17 @@ export function useSkills() {
       notify({
         kind: 'info',
         title: `Running "${doc.skill.name}"`,
-        body: `${doc.steps.length} steps ${where === 'robot' ? 'on the REAL arm' : real ? (bridgeIsSim(device) ? 'in RoboDK (URSim, the physical arm does not move)' : 'on the real arm') : 'in the simulator'}`,
+        body: runPlacePhrase({
+          steps: doc.steps.length,
+          where,
+          desktop: isMotiqDesktop(),
+          backend: desktopBackend(),
+          bridgeSim: bridgeIsSim(device),
+        }),
         silent: via === 'voice',
       });
 
-      const out = await runSkill(doc, me, {
+      const out = await runSkill(running, me, {
         progress: (p: Progress) => setRun((r) => r && { ...r, step: p.step, prim: p.prim }),
         result: (i, res) =>
           setRun((r) => {
@@ -268,7 +304,7 @@ export function useSkills() {
             results[i] = res;
             return { ...r, results };
           }),
-      }, where);
+      }, where, via === 'voice' && fullAccess());
 
       const endedAt = Date.now();
       token.current = null;
@@ -298,12 +334,46 @@ export function useSkills() {
         skill: name,
         state: out.state,
         steps: out.results.length,
-        total: doc.steps.length,
+        total: running.steps.length,
         sim: !real || undefined,
         error: out.error,
       };
     },
-    [find, notify],
+    [find, notify, setDoc],
+  );
+
+  // No voice key: a clear "put X in Y" still becomes a skill and runs in simulation.
+  const runTyped = useCallback(
+    (text: string) => {
+      void (async () => {
+        await loadTaughtFromCatalog();
+        const drafted = typedSkill(text, activeArmModel());
+        if (!drafted) {
+          notify({
+            kind: 'bad',
+            title: voiceKeyMissingHint(isMotiqDesktop()),
+            body: 'A clear task still runs. Try: put the orange screw in the blue bucket.',
+          });
+          return;
+        }
+        const next = touched({ ...drafted, app: { ...drafted.app, builtin: false } });
+        const dup = save(next);
+        const saved = dup ?? next;
+        if (!dup) {
+          skillsRef.current = [...skillsRef.current.filter((s) => s.skill.id !== saved.skill.id), saved];
+        }
+        if (learnedSkillRunsNow(armSimKnown(), desktopBackend(), devices.arm.url ?? '')) {
+          void start(saved.skill.id, 'tap');
+          return;
+        }
+        notify({
+          kind: 'ok',
+          title: `Saved "${saved.skill.name}"`,
+          body: 'The real arm moves only after you approve it.',
+        });
+      })();
+    },
+    [notify, save, start],
   );
 
   // cancel the loop and tell the hardware to halt the current step
@@ -358,12 +428,7 @@ export function useSkills() {
 
   // what Grok sees for run_skill
   const getSkills = useCallback(
-    () =>
-      skillsRef.current.map((s) => ({
-        id: s.skill.id,
-        name: s.skill.name,
-        description: s.intent?.natural_language_instruction || s.skill.description,
-      })),
+    () => voiceSkillBriefs(isMotiqDesktop(), skillsRef.current),
     [],
   );
 
@@ -374,6 +439,7 @@ export function useSkills() {
     running: run?.state === 'running',
     save,
     saveVoice,
+    runTyped,
     edit,
     remove,
     approve,

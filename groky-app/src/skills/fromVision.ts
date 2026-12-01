@@ -1,8 +1,10 @@
 import { Platform } from 'react-native';
 import { FileSystemUploadType, uploadAsync } from 'expo-file-system/legacy';
 import env from '../lib/config';
+import { cameraMissingHint, isMotiqDesktop, sessionHeaders, teachMissingHint } from '../lib/desktopConfig';
 import type { Recording } from '../lib/recorder';
 import { generateSkill, Generated } from './generate';
+import { matchTaught, matchTaughtColor, taughtObjects } from './taught';
 
 // Teach by showing: watch the computer-vision server (../../computer-vision/API_APP.md, GET /state/{source}) while a
 // person does the task in front of the camera, turn what moved where into a plain task description, and let the
@@ -70,6 +72,25 @@ export const describeObject = (t: Pick<Track, 'label' | 'color'>) => {
   return color ? `${english(color)} ${noun}` : noun;
 };
 
+const DEMO_NAMES = ['orange screw', 'blue bucket', 'green ring', 'white bucket lid'];
+
+/** The moving piece keeps a saved name. The place it was put does not. */
+function shownPiece(track: Pick<Track, 'label' | 'color'>, role: 'object' | 'dest'): string {
+  const described = describeObject(track);
+  if (role !== 'object') return described;
+  return matchTaught(described, 'object')?.name ?? matchTaughtColor(described, 'object')?.name ?? described;
+}
+
+function knownObjectNames(): string {
+  const extra: string[] = [];
+  for (const obj of taughtObjects()) {
+    const name = obj.name.trim();
+    if (!name || DEMO_NAMES.some((d) => d.toLowerCase() === name.toLowerCase())) continue;
+    if (!extra.some((d) => d.toLowerCase() === name.toLowerCase())) extra.push(name);
+  }
+  return [...DEMO_NAMES, ...extra].join(', ');
+}
+
 // Collects frames. Tracks are grouped by name + colour, not by track number, because the number changes when the
 // tracker loses an object behind a hand (which is exactly what happens during a demonstration).
 export class Watcher {
@@ -126,12 +147,13 @@ async function fetchFrame(source: string, signal?: AbortSignal): Promise<FramePa
 export const visionReady = () => !!env.visionServer;
 
 export async function visionHealthy(): Promise<string | null> {
-  if (!env.visionServer) return 'No vision server set (EXPO_PUBLIC_VISION_SERVER).';
+  const desktop = isMotiqDesktop();
+  if (!env.visionServer) return cameraMissingHint(desktop);
   try {
     const r = await fetch(`${env.visionServer}/health`);
-    return r.ok ? null : `Vision server answered ${r.status}.`;
+    return r.ok ? null : cameraMissingHint(desktop);
   } catch {
-    return `Can't reach the vision server at ${env.visionServer}.`;
+    return cameraMissingHint(desktop);
   }
 }
 
@@ -178,6 +200,7 @@ export function summarize(obs: Observation): { text: string; problems: string[] 
 
   const unit = (p: Pos) => (p.mm ? `(${Math.round(p.x)} mm, ${Math.round(p.y)} mm)` : `(${p.x.toFixed(2)}, ${p.y.toFixed(2)} of the image)`);
   const lines: string[] = [];
+  let task = '';
   for (const m of movers) {
     // where it ended up: next to the closest object that did not move (the destination), if one is close
     let near: Track | undefined;
@@ -188,20 +211,24 @@ export function summarize(obs: Observation): { text: string; problems: string[] 
     }
     const close = near && best < (m.last.mm ? 120 : 0.2);
     const vanished = m.lastSeen < Date.now() - 1500 && obs.seconds > 3;
-    let where = close ? `into / onto the ${describeObject(near!)}` : `to ${unit(m.last)}`;
-    if (vanished && close) where = `into the ${describeObject(near!)} (it was hidden there at the end)`;
-    lines.push(`- The ${describeObject(m)} was moved from ${unit(m.first)} ${where}.`);
+    const piece = shownPiece(m, 'object');
+    const place = close ? shownPiece(near!, 'dest') : '';
+    if (!task && place) task = `Put the ${piece} into the ${place}.`;
+    let where = close ? `into / onto the ${place}` : `to ${unit(m.last)}`;
+    if (vanished && close) where = `into the ${place} (it was hidden there at the end)`;
+    lines.push(`- The ${piece} was moved from ${unit(m.first)} ${where}.`);
   }
   const order = movers.sort((a, b) => a.firstSeen - b.firstSeen);
   const text = [
+    task,
     `A person demonstrated a task in front of the robot arm camera for ${obs.seconds} s.`,
-    `Objects seen: ${obs.tracks.map(describeObject).join(', ') || 'none'}.`,
+    `Objects seen: ${obs.tracks.map((t) => shownPiece(t, movers.includes(t) ? 'object' : 'dest')).join(', ') || 'none'}.`,
     lines.length ? `What changed, in order:\n${lines.join('\n')}` : 'No object changed place.',
     obs.hands ? 'A human hand did the moving; the robot should do the same moves with its gripper.' : '',
     order.length > 1 ? 'Keep the same order.' : '',
     'Write a skill that makes the robot arm reproduce this: detect each object first, pick it, place it at the same destination, verify, then go home.',
     // same rules as the teach server's video summary (computer-vision-to-app/teach_server.py)
-    "The arm's camera is on its head and it knows four objects: orange screw, blue bucket, green ring, white bucket lid; map what the person handled to the closest of these. Putting something in a cup/bucket/container means into the blue bucket; putting it to one side or on a pad means the delivery zone.",
+    `The arm's camera is on its head. It knows these objects: ${knownObjectNames()}. A sentence that already names one of them keeps that name. Putting something in a cup, bucket, or container means into the matching container; putting it to one side or on a pad means the delivery zone.`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -238,8 +265,9 @@ export type PickedVideo = { uri: string; file?: Blob; mimeType?: string | null; 
 // `fileUri` (phone/tablet): the recorded file is streamed from disk by expo-file-system. React Native's fetch can't
 // send a Blob body on Android (the server got bytes that weren't the video: "video non leggibile").
 async function teach(path: string, init: RequestInit, note: string, source: Record<string, unknown>, fileUri?: string) {
-  if (!env.teachServer) throw new Error('No teach server set (EXPO_PUBLIC_TEACH_SERVER). Run computer-vision-to-app/run.py all.');
+  if (!env.teachServer) throw new Error(teachMissingHint(isMotiqDesktop()));
   const url = `${env.teachServer}${path}`;
+  const headers = { ...sessionHeaders(), ...((init.headers as Record<string, string>) ?? {}) };
   let status: number;
   let text: string;
   try {
@@ -247,12 +275,12 @@ async function teach(path: string, init: RequestInit, note: string, source: Reco
       const up = await uploadAsync(url, fileUri, {
         httpMethod: 'POST',
         uploadType: FileSystemUploadType.BINARY_CONTENT,
-        headers: (init.headers as Record<string, string>) ?? {},
+        headers,
       });
       status = up.status;
       text = up.body;
     } else {
-      const r = await fetch(url, { method: 'POST', ...init });
+      const r = await fetch(url, { method: 'POST', ...init, headers });
       status = r.status;
       text = await r.text();
     }

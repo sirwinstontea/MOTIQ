@@ -122,6 +122,26 @@ def test_real_path_falls_back_to_json_object(monkeypatch):
     assert modes == [True, False, False]  # il ripiego viene ricordato
 
 
+def test_key_file_replaces_cached_client(monkeypatch, tmp_path):
+    key_file = tmp_path / "xai-key"
+    key_file.write_text("xai-file-one\n", encoding="utf-8")
+    monkeypatch.setenv("MOTIQ_XAI_KEY_FILE", str(key_file))
+    monkeypatch.setattr(client, "_client", None)
+    monkeypatch.setattr(client, "_client_key", "")
+    first = client._get_client()
+    assert first.api_key == "xai-file-one"
+    key_file.write_text("xai-file-two", encoding="utf-8")
+    second = client._get_client()
+    assert second is not first and second.api_key == "xai-file-two"
+    key_file.write_text("", encoding="utf-8")
+    try:
+        client._get_client()
+    except RuntimeError as exc:
+        assert "xai-file" not in str(exc)
+    else:
+        raise AssertionError("an empty key file should refuse")
+
+
 def test_missing_key_does_not_raise(monkeypatch):
     monkeypatch.setenv("GROK_MOCK", "0")
     monkeypatch.setenv("XAI_API_KEY", "")

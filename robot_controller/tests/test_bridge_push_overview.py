@@ -1,4 +1,5 @@
 """Bridge tools for the new built-in skills: overview (camera only, no motion) and push (one controller task)."""
+import os
 import sys
 from pathlib import Path
 
@@ -10,6 +11,8 @@ REPO = Path(__file__).resolve().parents[2]
 def _make(tmp_path, sim):
     pytest.importorskip("httpx")
     sys.path.insert(0, str(REPO / "bridge"))
+    os.environ["URSIM"] = "0"
+    os.environ["REAL_ARM"] = "0"
     import motiq_bridge as mb
     b = mb.Bridge("http://127.0.0.1:9", "http://127.0.0.1:9", REPO / "robot_controller/config/scene.example.yaml",
                   tmp_path / "vision.json", sim=sim)
@@ -35,6 +38,24 @@ def real(tmp_path, monkeypatch):
     b.physical.touch = lambda *args, **kw: (calls.append(("touch", args, kw)), {"ok": True, "did": "touched"})[1]
     b.calls = calls
     return mb, b
+
+
+def test_simulation_clears_a_latched_fault_without_ursim(bridge):
+    mb, b = bridge
+    b.ursim = None
+    calls = []
+
+    def post(url, **_kw):
+        calls.append(url)
+        return type("R", (), {"status_code": 200})()
+
+    b._get = lambda path: {"executor_state": "FAULT"} if path == "/health" else {}
+    b.http.post = post
+    out = b.tool("home", {})
+    assert out["ok"] is True
+    assert any(str(url).endswith("/operator/reset") for url in calls)
+    assert "curl" not in mb.latched_fault_note(True)
+    assert "curl" in mb.latched_fault_note(False)
 
 
 def test_push_runs_identify_then_push_object(bridge):
@@ -92,8 +113,8 @@ def test_touch_limits_and_sim_refusal(real, tmp_path):
     with pytest.raises(mb.Refused, match="max_down_mm"):
         b.tool("touch", {"object": "green ring", "max_down_mm": 900})
     _, sim = _make(tmp_path, sim=True)
-    with pytest.raises(mb.Refused, match="real arm only"):
-        sim.tool("touch", {"object": "green ring"})
+    res = sim.tool("touch", {"object": "green ring"})
+    assert res["ok"] is True and res.get("simulation") is True
 
 
 def test_teach_offset_round_trip(real):

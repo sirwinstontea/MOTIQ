@@ -49,6 +49,7 @@ export type ArmOpts = {
   liftFirst: boolean; // lift_before_horizontal_travel
   openBeforeDescend: boolean; // open_gripper_before_descending
   enforceLimits: boolean; // respect_operational_limits / reject_moves_outside_operational_limits
+  model?: string; // selected arm; the sketch numbers stay the UR5e template
 };
 
 export const defaultOpts: ArmOpts = {

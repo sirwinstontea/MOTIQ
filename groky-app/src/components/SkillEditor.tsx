@@ -34,7 +34,7 @@ import {
   validateSkill,
 } from '../skills';
 import { dryRun } from '../skills/dryrun';
-import { checkHardware, HardwareReport } from '../skills/hardware';
+import { checkHardware, hardwareCheckHint, HardwareReport } from '../skills/hardware';
 import { generateSkill } from '../skills/generate';
 import { Colors, fonts, radius, shadowFloat, type, useStyles, useTheme } from '../theme';
 import SkillPreview from './SkillPreview';
@@ -552,7 +552,7 @@ export default function SkillEditor({ initial, startInJson, onClose, onSave }: P
 
                     {st.action === 'PUSH' && (
                       <Text style={s.hint}>
-                        Arm connected: one checked controller task in RoboDK / URSim (closed gripper, down beside the
+                        Arm connected: one checked controller task in RoboDK (closed gripper, down beside the
                         object, push 5 cm, lift) on its taught push path. Pushable: {PUSHABLE_OBJECTS.join(', ')}. The
                         moves below are what the app simulator shows.
                       </Text>
@@ -808,8 +808,7 @@ function HardwareCheck({
       </View>
       {!res && (
         <Text style={s.hint}>
-          Can the real cell (UR5e, its tool and the vision camera) physically run this skill? Checks reach, joint
-          limits, tool, payload, camera and the robot claims in the skill.
+          {hardwareCheckHint(check.d.robot?.model)}
         </Text>
       )}
       {r && (

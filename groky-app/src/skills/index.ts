@@ -1,11 +1,12 @@
 // Skills in the MOTIQ skill format (see schema.ts and templates/pick_place_ur5e.json).
 import { Ionicons } from '@expo/vector-icons';
 import env from '../lib/config';
-import { fullAccess } from '../lib/fullAccess';
+import { activeArmModel } from '../lib/activeArm';
 import { defaultOpts, resolveParams, type ArmOpts } from '../robot/arm';
 import { ARM_LIMITS, profiles } from '../robot/profiles';
 import template from './templates/pick_place_ur5e.json';
 import type { Device, EnvObject, Primitive, PrimitiveCall, SkillDoc, SkillStep } from './schema';
+import { taughtPickIds, taughtPlaceIds } from './taught';
 
 export * from './schema';
 
@@ -34,7 +35,7 @@ export const isLookStep = (s: SkillStep) => s.action === 'DETECT' || s.action ==
 
 // ---------- reading a skill ----------
 
-// MOTIQ drives one robot: the UR5e arm.
+// MOTIQ drives the selected arm. The template numbers are the UR5e cell; another arm is checked in RoboDK.
 export function deviceOf(_doc: Pick<SkillDoc, 'robot'>): Device {
   return 'arm';
 }
@@ -60,6 +61,7 @@ export function armOpts(doc: SkillDoc): ArmOpts {
     openBeforeDescend: c.open_gripper_before_descending !== false,
     enforceLimits:
       c.respect_operational_limits !== false && doc.safety?.reject_moves_outside_operational_limits !== false,
+    model: doc.robot?.model,
   };
 }
 
@@ -123,13 +125,15 @@ export const pushSimSequence = (target: string): PrimitiveCall[] => [
 export function realArmProblems(doc: SkillDoc): string[] {
   if (deviceOf(doc) !== 'arm') return [];
   const out: string[] = [];
+  const picks = new Set([...CELL_OBJECTS, ...taughtPickIds()]);
+  const places = new Set([...CELL_DESTINATIONS, ...taughtPlaceIds()]);
   doc.steps.forEach((s, i) => {
     if (isLookStep(s)) return;
-    if (s.action === 'PICK' && s.target && !CELL_OBJECTS.includes(s.target))
-      return void out.push(`Step ${i + 1}: the real arm can only pick ${CELL_OBJECTS.join(', ')} (not "${s.target}").`);
-    if (s.action === 'PLACE' && s.target && !CELL_DESTINATIONS.includes(s.target))
+    if (s.action === 'PICK' && s.target && !picks.has(s.target))
+      return void out.push(`Step ${i + 1}: the real arm can only pick ${[...picks].join(', ')} (not "${s.target}").`);
+    if (s.action === 'PLACE' && s.target && !places.has(s.target))
       return void out.push(
-        `Step ${i + 1}: the real arm can place at ${CELL_DESTINATIONS.join(', ')} (not "${s.target}").`,
+        `Step ${i + 1}: the real arm can place at ${[...places].join(', ')} (not "${s.target}").`,
       );
     if ((s.action === 'PICK' || s.action === 'PLACE') && s.target) return;
     if (s.action === 'PUSH')
@@ -187,15 +191,40 @@ export function physicalArmProblems(doc: SkillDoc): string[] {
 
 // ---------- safety gates ----------
 
+export function objectName(doc: SkillDoc, id: string): string {
+  const named = doc.environment?.objects?.find((o) => o.id === id)?.name?.trim();
+  return named || id.replace(/^object_/, '').replace(/_/g, ' ');
+}
+
+/** A pick or place the cell has no taught spot for. Objects named in Settings count as taught. */
+export function untaughtTarget(doc: SkillDoc): string | null {
+  const picks = new Set([...CELL_OBJECTS, ...taughtPickIds()]);
+  const places = new Set([...CELL_DESTINATIONS, ...taughtPlaceIds()]);
+  for (const step of doc.steps) {
+    if (step.action === 'PICK' && step.target && !picks.has(step.target)) return step.target;
+    if (step.action === 'PLACE' && step.target && !places.has(step.target)) return step.target;
+  }
+  return null;
+}
+
+export function untaughtObjectMessage(name: string): string {
+  return `Teach the ${name} in Settings before this skill can run.`;
+}
+
 // why the skill may not move a real robot, or null
 // roboDK: the bridge runs SIM=1 (URSim + RoboDK, the physical arm is never used), so no real-robot approval is
 // needed; the bridge still refuses if it is in fact on the physical arm (X-Require-Sim)
-export function physicalBlock(doc: SkillDoc, real: boolean, roboDK = false): string | null {
+export function physicalBlock(doc: SkillDoc, real: boolean, roboDK = false, skipFileApproval = false): string | null {
   if (!real) return null;
-  const arm = realArmProblems(doc);
-  if (arm.length) return `${arm[0]} Edit the skill (or ask Grok to change it) to run it on the arm.`;
-  if (fullAccess() || roboDK) {
-    // operator turned on full access: no per-skill approval, but a broken skill still doesn't run
+  const missing = untaughtTarget(doc);
+  if (missing) return untaughtObjectMessage(objectName(doc, missing));
+  if (!roboDK) {
+    const arm = realArmProblems(doc);
+    if (arm.length) return `${arm[0]} Edit the skill before it can run on the arm.`;
+  }
+  // A simulation needs no approval. Voice may skip the skill file only after a spoken yes (full access).
+  // A tap on a real arm always needs the skill approved.
+  if (skipFileApproval || roboDK) {
     const errs = validateSkill(doc).errors;
     return errs.length ? `the skill has errors: ${errs[0]}` : null;
   }
@@ -330,6 +359,7 @@ type Make = {
   success?: string[];
   objects?: EnvObject[];
   builtin?: boolean;
+  robotModel?: string;
 };
 
 export function makeSkill(m: Make): SkillDoc {
@@ -350,7 +380,7 @@ export function makeSkill(m: Make): SkillDoc {
       natural_language_instruction: m.description,
       success_conditions: m.success ?? [],
     },
-    robot: { device: m.device, model: profiles[m.device].robot.model },
+    robot: { device: m.device, model: m.robotModel?.trim() || profiles[m.device].robot.model },
     environment: {
       coordinate_system: 'world',
       units: 'meters',
@@ -366,7 +396,15 @@ export function makeSkill(m: Make): SkillDoc {
 }
 
 export function newSkill(device: Device): SkillDoc {
-  const doc = makeSkill({ id: newSkillId(), name: '', description: '', device, icon: skillIcons[0], steps: [] });
+  const doc = makeSkill({
+    id: newSkillId(),
+    name: '',
+    description: '',
+    device,
+    icon: skillIcons[0],
+    steps: [],
+    robotModel: device === 'arm' ? activeArmModel() ?? undefined : undefined,
+  });
   if (device === 'arm') doc.environment.objects = clone(template.environment.objects) as EnvObject[];
   return doc;
 }
@@ -553,7 +591,7 @@ const push = (oid: string) =>
   makeSkill({
     id: `arm_push_${oid}`,
     name: `Push the ${objName(oid)}`,
-    description: `Real arm: the camera finds the ${objName(oid)}, the arm comes down beside it until it feels the table (force sensor), pushes it 5 cm ${PUSH_DIRECTION[oid]}, lifts and goes back (needs the touch offset taught once). SIM=1: RoboDK / URSim on the taught push path.`,
+    description: `Pushes the ${objName(oid)} 5 cm ${PUSH_DIRECTION[oid]}.`,
     device: 'arm',
     icon: 'arrow-forward-circle-outline',
     builtin: true,
@@ -580,7 +618,7 @@ const screwInBucket: SkillDoc = (() => {
     id: 'arm_sim_screw_in_bucket',
     name: 'Put the orange screw in the blue bucket',
     description:
-      'Simulation (RoboDK / URSim): the arm picks up the orange screw, drops it inside the blue bucket, checks it was released there and goes home. The real arm has no gripper, so this runs in RoboDK only.',
+      'Picks up the orange screw and puts it in the blue bucket.',
     device: 'arm',
     icon: 'cube-outline',
     builtin: true,

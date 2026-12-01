@@ -6,6 +6,9 @@ import { look } from '../lib/vision';
 import { setArmLooker } from '../robot/runtime';
 import type { SkillDoc } from '../skills';
 import { skillFromRecording, teachReady } from '../skills/fromVision';
+import { armSimKnown, devices } from '../devices';
+import { cameraMissedMove, cameraStartsOn, desktopBackend, isMotiqDesktop, teachMissingHint, teachMissingTitle } from '../lib/desktopConfig';
+import { learnedSkillRunsNow } from '../lib/simStack';
 import { useNotify } from './useNotify';
 import type { Voice } from './useVoice';
 
@@ -15,17 +18,36 @@ const SAME = 'SAME';
 
 // onSkill saves the skill written from a Show Motion recording (problems = what's left after Grok's repair round)
 // and returns the id it is saved under (an existing skill's id if it was a copy of one)
-export function useCamera(voice: Voice, onSkill?: (doc: SkillDoc, problems: string[]) => string) {
+export function useCamera(
+  voice: Voice,
+  onSkill?: (doc: SkillDoc, problems: string[]) => string,
+  onRunSim?: (id: string) => void,
+) {
   const ref = useRef<CameraHandle>(null);
   const [looking, setLooking] = useState(false);
-  const [enabled, setEnabledState] = useState(true);
+  const [enabled, setEnabledState] = useState(() => !isMotiqDesktop());
   const [watching, setWatching] = useState(false);
   const lastSeen = useRef('');
 
   useEffect(() => {
-    AsyncStorage.getItem(KEY)
-      .then((v) => v === 'off' && setEnabledState(false))
-      .catch(() => {});
+    let cancelled = false;
+    (async () => {
+      const stored = await AsyncStorage.getItem(KEY).catch(() => null);
+      if (cancelled) return;
+      let mode = 'synthetic';
+      if (isMotiqDesktop()) {
+        try {
+          const cfg = await window.motiqDesktop?.getConfig?.();
+          if (cfg?.visionMode) mode = String(cfg.visionMode);
+        } catch {
+          /* synthetic until Settings says otherwise */
+        }
+      }
+      if (!cancelled) setEnabledState(cameraStartsOn(isMotiqDesktop(), stored, mode));
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const setEnabled = (on: boolean) => {
@@ -107,8 +129,8 @@ export function useCamera(voice: Voice, onSkill?: (doc: SkillDoc, problems: stri
     if (!teachReady()) {
       notify({
         kind: 'bad',
-        title: 'Show Motion needs the teach server',
-        body: 'Run: python computer-vision-to-app/run.py all, then restart the app.',
+        title: teachMissingTitle(isMotiqDesktop()),
+        body: teachMissingHint(isMotiqDesktop()),
       });
       return;
     }
@@ -145,7 +167,7 @@ export function useCamera(voice: Voice, onSkill?: (doc: SkillDoc, problems: stri
         id: learnId,
         kind: 'think',
         title: 'Learning the skill from your video',
-        detail: 'Uploading the recording, extracting keyframes and speech, then Grok writes the skill.json',
+        detail: 'Watching the demonstration.',
         active: true,
       });
       // show a mid-step so a slow teach server doesn't look stuck after "Recorded"
@@ -156,7 +178,7 @@ export function useCamera(voice: Voice, onSkill?: (doc: SkillDoc, problems: stri
           id: learnId,
           kind: 'think',
           title: 'Learning the skill from your video',
-          detail: `Still working (${secs}s): keyframes, speech, actions → skill.json`,
+          detail: `Still working (${secs}s).`,
           active: true,
         });
       }, 1000);
@@ -166,10 +188,11 @@ export function useCamera(voice: Voice, onSkill?: (doc: SkillDoc, problems: stri
       } finally {
         clearInterval(learnTick);
       }
+      const missed = cameraMissedMove(out.summary);
       voice.progress({
         id: learnId,
         kind: 'think',
-        title: `Learned "${out.doc.skill.name}"`,
+        title: missed ? 'Saved a skill from what you said' : `Learned "${out.doc.skill.name}"`,
         detail: out.summary.split('\nWrite a skill')[0],
         ok: true,
         ms: Date.now() - t1,
@@ -178,13 +201,19 @@ export function useCamera(voice: Voice, onSkill?: (doc: SkillDoc, problems: stri
 
       const id = onSkill?.(out.doc, out.problems) ?? out.doc.skill.id;
       const name = out.doc.skill.name;
-      // Motion answers out loud and runs it; run failures come back as notifications from useSkills
-      voice.teach({
-        summary: out.summary,
-        skillId: id,
-        skillName: name,
-        transcript: String((out.doc.skill.source as any)?.transcript ?? ''),
-      });
+      const runNow = !out.problems.length && learnedSkillRunsNow(armSimKnown(), desktopBackend(), devices.arm.url ?? '');
+      if (runNow) {
+        // Simulation does not wait for a spoken yes, and does not need a live Grok session to start.
+        onRunSim?.(id);
+      } else if (!out.problems.length) {
+        // Real arm: Motion asks out loud and run_skill stays locked until the user says yes.
+        voice.teach({
+          summary: out.summary,
+          skillId: id,
+          skillName: name,
+          transcript: String((out.doc.skill.source as any)?.transcript ?? ''),
+        });
+      }
     } catch (e: any) {
       const msg = String(e?.message ?? e);
       voice.progress({

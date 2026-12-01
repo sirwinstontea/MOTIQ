@@ -54,13 +54,44 @@ def use_app_key() -> None:
 
 use_app_key()
 
-from vision.planner.grok_client import GrokClient  # noqa: E402
+from vision.planner.grok_client import GrokClient, MockGrok  # noqa: E402
 from vision.planner.schemas import VideoTokens  # noqa: E402
 
 import cv_teach  # noqa: E402  (computer-vision-to-app/cv_teach.py)
 
 GROK = GrokClient.from_env()  # MockGrok when there is no key (GROK_MOCK=1 forces it)
-cv_teach.warm_up(lambda k, m: print(f"[{k}] {m}", flush=True))
+
+
+def session_matches(presented: str | None, expected: str | None) -> bool:
+    """Desktop session token. An empty expected token never matches, so a dev server does not accept a key push."""
+    expected = (expected or "").strip()
+    if not expected:
+        return False
+    return (presented or "").strip() == expected
+
+
+def session_open(presented: str | None, expected: str | None) -> bool:
+    """Skill and video routes. No token configured means a dev stack. A desktop token must match."""
+    expected = (expected or "").strip()
+    if not expected:
+        return True
+    return (presented or "").strip() == expected
+
+
+def apply_voice_key(key: str) -> None:
+    """Point the planner at a new key without restarting vision, the arm, or this process. Does not print the key."""
+    global GROK
+    key = (key or "").strip()
+    if len(key) > 512:
+        raise ValueError("too long")
+    if not key:
+        os.environ.pop("XAI_API_KEY", None)
+        GROK = MockGrok()
+        return
+    os.environ["XAI_API_KEY"] = key
+    os.environ.pop("GROK_MOCK", None)
+    GROK = GrokClient.from_env()
+# YOLO-World loads on the first demonstration, not when the desktop app opens.
 LOCK = threading.Lock()  # one video at a time: tokenizing is heavy and calls Grok
 
 
@@ -85,6 +116,84 @@ def registered_object_names() -> str:
     return ", ".join(names)
 
 
+def user_object_rows() -> list[dict]:
+    """Objects the user named in Settings. Empty when that file is missing."""
+    path = CV / "data" / "user_objects.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return []
+    rows = data.get("objects") if isinstance(data, dict) else None
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def phrase_for(color: str | None, name: str | None, rows: list[dict] | None = None, role: str | None = None) -> str:
+    """Name a flat color blob after the one saved object of that color and role.
+
+    A specific name such as "screw" stays as it is. Two saved objects of the same
+    color stay "red object", so the sentence does not guess between them. A saved
+    pickable does not rename the place the object was put.
+    """
+    color = (color or "").strip()
+    name = (name or "").strip()
+    shown = f"{color + ' ' if color else ''}{name}".strip()
+    if name.lower() not in {"", "object", "thing"}:
+        return shown
+    if not color:
+        return shown
+    found: list[str] = []
+    for row in rows if rows is not None else user_object_rows():
+        if role and str(row.get("role") or "pickable") != role:
+            continue
+        labels = [row.get("name") or "", row.get("id") or "", *(row.get("aliases") or [])]
+        words: list[str] = []
+        for label in labels:
+            words.extend(str(label).lower().replace("_", " ").split())
+        if color.lower() not in words:
+            continue
+        title = str(row.get("name") or "").strip()
+        if title and title not in found:
+            found.append(title)
+    if len(found) == 1:
+        return found[0]
+    return shown
+
+
+def camera_missed_move(tokens) -> bool:
+    """True when the camera produced no tracked move, so the skill is coming from speech or the typed goal."""
+    return not any(getattr(t, "canonical", None) == "move" for t in tokens)
+
+
+def seen_task(tokens) -> str:
+    """A plain put-sentence when the camera saw what moved and where it ended. Empty otherwise."""
+    for t in tokens:
+        if getattr(t, "canonical", None) != "move":
+            continue
+        target = next((o for o in t.objects if getattr(o, "role", "") == "target"), None)
+        dest = next((o for o in t.objects if getattr(o, "role", "") == "dest"), None)
+        if target is None or dest is None:
+            continue
+        obj = phrase_for(getattr(target, "color", None), getattr(target, "name", None), role="pickable")
+        where = f"{dest.color + ' ' if getattr(dest, 'color', None) else ''}{getattr(dest, 'name', '')}".strip()
+        if not obj or not where:
+            continue
+        return f"Put the {obj} into the {where}."
+    return ""
+
+
+def task_line(tokens, grok, report: str, log) -> str | None:
+    """A camera put-sentence is already the task. A model rewrite is only for a missed move."""
+    if seen_task(tokens):
+        return None
+    return cv_teach.rewrite(grok, report, log=log)
+
+
+def learning_summary(report: str, task: str | None) -> str:
+    if not task:
+        return report
+    return f"The task (Grok's reading of the YOLO report):\n{task}\n\nYOLO report:\n{report}"
+
+
 def summarize(vt: VideoTokens) -> str:
     """Plain-language version of the tokens, the same shape the app's Learn-from-camera summary uses."""
     lines = []
@@ -101,15 +210,19 @@ def summarize(vt: VideoTokens) -> str:
                      + (f" ({'; '.join(extra)})" if extra else ""))
     objects = ", ".join(f"{o.color + ' ' if o.color else ''}{o.name}" for o in vt.scene_objects) or "none recognised"
     dur = f"{vt.duration_s:.0f} s " if vt.duration_s else ""
+    goal = (getattr(vt, "goal_hint", None) or "").strip()
     return "\n".join(filter(None, [
+        seen_task(vt.tokens),
+        "The camera did not see a clear move. The skill uses what you said." if camera_missed_move(vt.tokens) else "",
         f"A person recorded a {dur}demonstration video of a task for the robot arm.",
         f"Objects in the scene: {objects}.",
         "Actions, in order:\n" + "\n".join(lines) if lines else "No actions were recognised.",
         f'What they said: "{vt.transcript.strip()}"' if vt.transcript.strip() else "",
+        f'Their goal for this demonstration: "{goal}"' if goal else "",
         "Write a skill that makes the robot arm reproduce this task: detect each object first, pick, place at the "
-        "same destination, verify, then go home. Keep the same order. The arm's camera is on its head. Map what the "
-        f"person handled to the closest of these registered objects: {registered_object_names()}. Putting something in a "
-        "cup/bucket/container means into the matching container; putting it to one side or on a pad means the "
+        "same destination, verify, then go home. Keep the same order. The arm's camera is on its head. "
+        f"It knows these objects: {registered_object_names()}. A sentence that already names one of them keeps that name. "
+        "Putting something in a cup, bucket, or container means into the matching container; putting it to one side or on a pad means the "
         "delivery zone.",
     ]))
 
@@ -127,18 +240,26 @@ class Handler(BaseHTTPRequestHandler):
     def _cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Motiq-Session")
 
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(204)
         self._cors()
         self.end_headers()
 
+    def _open(self) -> bool:
+        if session_open(self.headers.get("X-Motiq-Session"), os.environ.get("MOTIQ_SESSION_TOKEN")):
+            return True
+        self._send(401, {"ok": False, "error": "unauthorized"})
+        return False
+
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         if path == "/health":
             return self._send(200, {"ok": True, "mock": GROK.is_mock})
         if path == "/skills":
+            if not self._open():
+                return None
             skills = []
             for f in sorted(SKILLS_DIR.glob("*.json")) if SKILLS_DIR.exists() else []:
                 try:
@@ -152,6 +273,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if not path.startswith("/skills/"):
             return self._send(404, {"ok": False, "error": "not found"})
+        if not self._open():
+            return None
         f = skill_file(unquote(path.removeprefix("/skills/")))
         if f is None:
             return self._send(400, {"ok": False, "error": "bad skill id"})
@@ -235,8 +358,8 @@ class Handler(BaseHTTPRequestHandler):
             vt = cv_teach.analyze(path, GROK, goal, log=log)
             vt.video = None  # temp path, meaningless to the app
             report = summarize(vt)
-            task = cv_teach.rewrite(GROK, report, log=log)
-            summary = f"The task (Grok's reading of the YOLO report):\n{task}\n\nYOLO report:\n{report}" if task else report
+            task = task_line(vt.tokens, GROK, report, log)
+            summary = learning_summary(report, task)
             self._send(200, {"ok": True, "mock": GROK.is_mock, "summary": summary,
                              "tokens": json.loads(vt.model_dump_json())})
         except Exception as e:  # report, don't crash the server
@@ -281,17 +404,38 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(500, {"ok": False, "error": f"ffmpeg: {r.stderr.strip()[-300:]}"})
             self._learn(d / "demo.mp4", goal, tmp)
 
+    def _voice_key(self, n: int) -> None:
+        if n <= 0 or n > 4096:
+            return self._send(400, {"ok": False, "error": "bad body"})
+        raw = self.rfile.read(n)
+        if not session_matches(self.headers.get("X-Motiq-Session"), os.environ.get("MOTIQ_SESSION_TOKEN")):
+            return self._send(401, {"ok": False, "error": "unauthorized"})
+        try:
+            body = json.loads(raw)
+            apply_voice_key(str((body or {}).get("key") or ""))
+        except (ValueError, TypeError, json.JSONDecodeError):
+            return self._send(400, {"ok": False, "error": "bad key"})
+        self._send(200, {"ok": True, "mock": bool(GROK.is_mock)})
+
     def do_POST(self) -> None:  # noqa: N802
         url = urlparse(self.path)
+        if url.path == "/voice_key":
+            return self._voice_key(int(self.headers.get("Content-Length") or 0))
         if url.path == "/skills":
+            if not self._open():
+                return None
             return self._save_skill(int(self.headers.get("Content-Length") or 0))
         if url.path == "/teach_frames":
+            if not self._open():
+                return None
             n = int(self.headers.get("Content-Length") or 0)
             if not 0 < n <= MAX_BYTES:
                 return self._send(400, {"ok": False, "error": "empty or too large"})
             return self._frames(n)
         if url.path != "/teach":
             return self._send(404, {"ok": False, "error": "not found"})
+        if not self._open():
+            return None
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0:
             return self._send(400, {"ok": False, "error": "send the video file as the request body"})

@@ -1,0 +1,16 @@
+# Slim deps for packaged Motiq Desktop relocatable Python (mock / synthetic first run).
+# Heavy CV (torch / ultralytics) is optional — teach falls back to the goal text when YOLO is absent.
+fastapi>=0.110
+uvicorn>=0.29
+pydantic>=2.6
+pyyaml>=6
+httpx>=0.27
+openai>=1.54
+numpy>=1.24
+python-dotenv>=1
+Pillow>=10
+opencv-python-headless>=4.8
+imageio-ffmpeg>=0.5
+trimesh>=4
+# API client only (about 140 KB). The RoboDK app itself stays the user's install.
+robodk>=5.9

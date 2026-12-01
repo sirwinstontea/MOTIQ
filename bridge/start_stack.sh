@@ -22,6 +22,8 @@
 #                             (default 1). Config files only; with SIM=1 a new selection is applied live, otherwise on restart.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091
+source "$ROOT/bridge/detector_for.sh"
 RC="$ROOT/robot_controller"
 CV="$ROOT/computer-vision"
 PY="$RC/.venv/bin/python"
@@ -43,7 +45,6 @@ if [ "$VISION" = "1" ]; then
   (cd "$CV" && exec .venv/bin/python -m vision.eyes.cli run --port 8000 ${VISION_MODE:+--mode "$VISION_MODE"} ${VISION_ROBOT_IP:+--robot-ip "$VISION_ROBOT_IP"}) &
   pids+=($!)
   vision_url="http://127.0.0.1:8000"
-  detector=(--detector vision_file --vision-file "$VISION_FILE")
   # teach server: the app's Show Motion / Upload video send demonstrations here; learned skills are kept in
   # computer-vision/data/skills/learned/
   echo "[stack] teach server on :${TEACH_PORT:-8001}"
@@ -51,7 +52,21 @@ if [ "$VISION" = "1" ]; then
   pids+=($!)
 else
   echo "[stack] no vision (run computer-vision/setup.sh to enable); controller uses the MOCK detector"
+fi
+
+# Mock and RoboDK already know a saved object's spot. Waiting for the camera there
+# rejects the object before the arm moves. A real arm still uses the vision file.
+eff_backend="${BACKEND:-}"
+if [ -z "$eff_backend" ] && [ -f "$RC/config/robot.yaml" ]; then
+  eff_backend="$(awk '$1=="backend:" {print $2; exit}' "$RC/config/robot.yaml")"
+fi
+if [ "$(detector_for "$eff_backend" "${SIM:-0}" "$vision_url")" = mock ]; then
+  if [ -n "$vision_url" ]; then
+    echo "[stack] simulation picks saved objects without a camera detection"
+  fi
   detector=(--detector mock)
+else
+  detector=(--detector vision_file --vision-file "$VISION_FILE")
 fi
 
 if curl -s -o /dev/null "http://127.0.0.1:$CTRL_PORT/health"; then
@@ -88,7 +103,6 @@ fi
 SEL="$RC/config/selection.yaml"
 sel_field() { awk -v k="$1:" '$1==k {print $2; exit}' "$SEL" 2>/dev/null; }
 sel_key() { echo "$(sel_field robot_id)/$(sel_field status)"; }
-[ "${SIM:-0}" = "1" ] && detector=(--detector mock)   # the objects are RoboDK station items, the real camera can't see them
 
 pick_arm() {   # sets ctrl_cfg, bridge_scene, station, sim_arm
   ctrl_cfg=() bridge_scene=() station="" sim_arm=UR5e

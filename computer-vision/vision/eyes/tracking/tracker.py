@@ -341,10 +341,15 @@ class ObjectTracker:
             x, y, w, h = cv2.boundingRect(cnt)
             nx, ny, nw, nh = x / w_img, y / h_img, w / w_img, h / h_img
 
-            if self.color_labels:  # etichette per colore: niente euristiche di forma, il resto si scarta
+            if self.color_labels:  # etichette per colore: niente euristiche di forma
                 color = estimate_dominant_color_it(frame_bgr, (nx, ny, nw, nh))
                 if color in self.color_labels:
                     raw_dets.append((self.color_labels[color], 0.9, (nx, ny, nw, nh)))
+                elif color in {"rosso", "arancione", "giallo", "verde", "blu", "viola"}:
+                    # A color the demo map does not own stays a plain object. The skill
+                    # names it after the one saved piece of that color. Gray and white
+                    # stay out, so the table and the arm are not objects.
+                    raw_dets.append(("object", 0.8, (nx, ny, nw, nh)))
                 continue
 
             # Euristica della classe in base alle proporzioni e dimensioni (per simulazione/test)
