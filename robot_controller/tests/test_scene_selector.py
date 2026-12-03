@@ -169,6 +169,20 @@ def test_scene_switch_and_reset_via_bridge(robot_cfg, safety_cfg, monkeypatch):
                     assert state["capabilities"]["path_check"] == "collision"
                     assert state["capabilities"]["gripper"] == "none"
                     assert rdk.Collisions() == 0
+                    expected_colors = [
+                        [34, 197, 94], [250, 204, 21], [239, 68, 68], [59, 130, 246],
+                    ]
+                    tube_colors = {
+                        f"{prefix}-{slot}": [channel / 255 for channel in expected_colors[(slot - 1) % 4]] + [1.0]
+                        for prefix in ("TubeType1", "Tube2")
+                        for slot in range(1, 13)
+                    }
+                    for tube, color in tube_colors.items():
+                        assert rdk.Item(tube, rl.ITEM_TYPE_OBJECT).Color() == pytest.approx(color)
+                    main = rdk.Item("Main", rl.ITEM_TYPE_PROGRAM)
+                    assert [main.Instruction(i)[0] for i in range(main.InstructionCount())] == [
+                        "Reset", *(f"Tube{i}" for i in range(1, 13)),
+                    ]
                     for tool, args in (
                         ("home", {}),
                         ("move_joint", {"joint_index": 1, "delta_deg": 5}),
@@ -180,9 +194,12 @@ def test_scene_switch_and_reset_via_bridge(robot_cfg, safety_cfg, monkeypatch):
                     assert move.is_success, move.text
                     after = controller.get("/robot/state").json()["tcp_pose"]
                     assert after["y"] == pytest.approx(tcp["y"] - 0.01, abs=0.001)
+                    rdk.Item("Tube2-8", rl.ITEM_TYPE_OBJECT).setColor([0, 0, 0, 1])
                     reset = action("reset", scene=item["id"], robot=arm)
                     assert reset.is_success, reset.text
                     assert controller.get("/robot/state").json()["joints"] == state["joints"]
+                    for tube, color in tube_colors.items():
+                        assert rdk.Item(tube, rl.ITEM_TYPE_OBJECT).Color() == pytest.approx(color)
                     listing = reset.json()
         result = action("connect", scene=demo_id, robot="UR5e")
         assert result.is_success, result.text
