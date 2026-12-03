@@ -1530,6 +1530,13 @@ class Bridge:
             return self._real_tool(name, a)
         if name == "scene":
             return {"ok": True, **self._get("/scene")}
+        if name == "abb_assembly":
+            if target == "real" or _ARM.get() is not None or self._controller_backend() != "robodk_sim":
+                raise Refused("ABB assembly requires the RoboDK simulation")
+            return self.run_task(
+                [("abb_assembly", {k: v for k, v in a.items() if k != "speed_percent"})],
+                "completed the requested ABB assembly step", a.get("speed_percent"),
+            )
         if name in ("follow_path", "circle_object", "place_on_table", "move_object_on_table"):
             if target == "real" or _ARM.get() is not None or self._controller_backend() != "robodk_sim":
                 raise Refused("custom paths and tabletop placement are RoboDK simulation-only")

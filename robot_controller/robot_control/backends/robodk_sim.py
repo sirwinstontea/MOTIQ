@@ -229,10 +229,12 @@ class RoboDKSimController(RobotController):
     def capabilities(self):
         geom = self.connected and self._has_collision_geometry()
         notes = ["RoboDK digital twin; collision results are not proof of physical clearance"]
+        mechanism = getattr(self, "abb_assembly", None) is not None
+        gripper = "mechanism" if mechanism else self.robot_cfg.gripper_kind
         if self.robot_cfg.gripper_kind == "symbolic":
             notes.append("gripper is symbolic (object attach/detach in simulation)")
         return Capabilities(backend=self.backend_name, robot_model=self.robot_cfg.model, dof=self.robot_cfg.dof,
-                            simulation=True, motion_enabled=self.connected, gripper=self.robot_cfg.gripper_kind,
+                            simulation=True, motion_enabled=self.connected, gripper=gripper,
                             path_check="collision" if geom else "feasibility_only",
                             feedback_source=FeedbackSource.SIMULATED,
                             cartesian_relative=True, joint_motion=True,

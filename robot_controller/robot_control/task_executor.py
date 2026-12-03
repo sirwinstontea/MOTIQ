@@ -240,6 +240,20 @@ class TaskExecutor:
                 raise RobotControlError(ErrorCode.BUSY, f"task '{self._active}' is running; one task at a time")
             if task.task_id in self._tasks:
                 raise RobotControlError(ErrorCode.DUPLICATE_TASK, f"task_id '{task.task_id}' already used")
+            assembly = getattr(self.c, "abb_assembly", None)
+            for action in task.actions:
+                if action.action == ActionName.ABB_ASSEMBLY:
+                    if assembly is None:
+                        raise RobotControlError(ErrorCode.UNSUPPORTED, "select the ABB pick-and-place simulation scene")
+                    if len(task.actions) != 1:
+                        raise RobotControlError(ErrorCode.VALIDATION_ERROR, "submit one ABB assembly step per task")
+                    assembly.validate(**action.parameters)
+                elif action.action == ActionName.RELEASE_OBJECT and assembly is not None:
+                    assembly.validate_open()
+                elif assembly is not None and self.c.get_gripper_state().holding_object_id and action.action not in (
+                    ActionName.GET_SCENE, ActionName.GET_ROBOT_STATE
+                ):
+                    raise RobotControlError(ErrorCode.PRECONDITION_FAILED, "finish placing the held ABB assembly before other moves")
             status = TaskStatus(task_id=task.task_id, status=ActionStatus.PENDING, state=self.state,
                                 actions={a.action_id: ActionStatus.PENDING for a in task.actions})
             self._tasks[task.task_id] = status
@@ -598,6 +612,7 @@ class TaskExecutor:
             ActionName.MOVE_OBJECT: self._a_move_object,
             ActionName.PLACE_OBJECT: self._a_place,
             ActionName.RELEASE_OBJECT: self._a_release,
+            ActionName.ABB_ASSEMBLY: self._a_abb_assembly,
             ActionName.MOVE_TO_TARGET: self._a_move_to_target,
             ActionName.MOVE_RELATIVE: self._a_move_relative,
             ActionName.MOVE_JOINT: self._a_move_joint,
@@ -723,6 +738,9 @@ class TaskExecutor:
 
     def scene_snapshot(self):
         result = self.scene.snapshot()
+        assembly = getattr(self.c, "abb_assembly", None)
+        if assembly is not None:
+            return {**result, **assembly.snapshot(), "camera_verified": False}
         observation = self.c.scene_observation()
         for oid, values in observation.get("objects", {}).items():
             if oid in result["objects"]:
@@ -836,6 +854,10 @@ class TaskExecutor:
                 "release_source": g.source.value, "verification": verification}
 
     def _a_release(self, p, dl):
+        assembly = getattr(self.c, "abb_assembly", None)
+        if assembly is not None:
+            self._go(S.RELEASING)
+            return assembly.open(self, dl)
         if self.robot_cfg.gripper_kind == "none":
             raise RobotControlError(ErrorCode.UNSUPPORTED, "the selected station has no MOTIQ gripper control")
         g = self._grip()
@@ -847,6 +869,11 @@ class TaskExecutor:
             return {"gripper": "open", "note": "already open; no command sent"}
         g = self.c.open_gripper()
         return {"gripper": g.state, "source": g.source.value}
+
+    def _a_abb_assembly(self, p, dl):
+        self._go(S.MOVING)
+        self._step("move")
+        return self.c.abb_assembly.execute(**p, executor=self, deadline=dl)
 
     def _a_push(self, p, dl):
         """Closed, empty gripper: above the object -> down beside it -> push `distance_m` -> lift. Every segment is
@@ -958,6 +985,8 @@ class TaskExecutor:
                 add(a, "move", f"retreat from {did}", "linear", d.retreat_target)
             elif n == ActionName.RELEASE_OBJECT:
                 add(a, "gripper", "open gripper")
+            elif n == ActionName.ABB_ASSEMBLY:
+                add(a, "move", p["step"].replace("_", " "))
             elif n == ActionName.MOVE_TO_TARGET:
                 add(a, "move", f"move to {p['target_id']}", "joint", p["target_id"])
             elif n == ActionName.MOVE_RELATIVE:

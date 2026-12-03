@@ -39,6 +39,7 @@ class ActionName(str, Enum):
     MOVE_OBJECT = "move_object"
     PLACE_OBJECT = "place_object"
     RELEASE_OBJECT = "release_object"
+    ABB_ASSEMBLY = "abb_assembly"
     MOVE_TO_TARGET = "move_to_target"
     MOVE_RELATIVE = "move_relative"
     MOVE_JOINT = "move_joint"
@@ -295,6 +296,20 @@ class TaskIdParams(Strict):
     task_id: str = Field(pattern=r"^[A-Za-z0-9_\-]{1,64}$")
 
 
+class AbbAssemblyParams(Strict):
+    step: Literal["place_first_tube", "add_o_ring", "add_second_tube", "place_finished_assembly"]
+    slot: Optional[int] = Field(default=None, ge=1, le=12, strict=True)
+    hole: Optional[int] = Field(default=None, ge=1, le=12, strict=True)
+
+    @model_validator(mode="after")
+    def _selection(self):
+        tube_step = self.step in ("place_first_tube", "add_second_tube")
+        hole_step = self.step == "place_finished_assembly"
+        if tube_step != (self.slot is not None) or hole_step != (self.hole is not None):
+            raise ValueError("specify a source slot for a tube step or a hole for finished assembly placement")
+        return self
+
+
 PARAMS_BY_ACTION: dict[ActionName, type[Strict]] = {
     ActionName.GET_ROBOT_STATE: NoParams,
     ActionName.GET_SCENE: NoParams,
@@ -303,6 +318,7 @@ PARAMS_BY_ACTION: dict[ActionName, type[Strict]] = {
     ActionName.MOVE_OBJECT: MoveObjectParams,
     ActionName.PLACE_OBJECT: DestinationParams,
     ActionName.RELEASE_OBJECT: NoParams,
+    ActionName.ABB_ASSEMBLY: AbbAssemblyParams,
     ActionName.MOVE_TO_TARGET: TargetParams,
     ActionName.MOVE_RELATIVE: RelativeMoveParams,
     ActionName.MOVE_JOINT: JointMoveParams,

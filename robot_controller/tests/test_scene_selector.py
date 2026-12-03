@@ -167,7 +167,7 @@ def test_scene_switch_and_reset_via_bridge(robot_cfg, safety_cfg, monkeypatch):
                 listing = result.json()
                 if abb_station:
                     assert state["capabilities"]["path_check"] == "collision"
-                    assert state["capabilities"]["gripper"] == "none"
+                    assert state["capabilities"]["gripper"] == "mechanism"
                     assert rdk.Collisions() == 0
                     expected_colors = [
                         [34, 197, 94], [250, 204, 21], [239, 68, 68], [59, 130, 246],
@@ -201,6 +201,40 @@ def test_scene_switch_and_reset_via_bridge(robot_cfg, safety_cfg, monkeypatch):
                     for tube, color in tube_colors.items():
                         assert rdk.Item(tube, rl.ITEM_TYPE_OBJECT).Color() == pytest.approx(color)
                     listing = reset.json()
+                    def read_scene():
+                        response = app.post("/tools/scene", headers=headers)
+                        assert response.is_success, response.text
+                        return response.json()
+                    inventory = read_scene()
+                    assert inventory["objects"]["tube1_03"]["color"] == "red"
+                    assert inventory["objects"]["tube2_02"]["color"] == "yellow"
+                    assert inventory["camera_verified"] is False
+                    assert inventory["abb_assembly"]["stage"] == "empty"
+                    opening = app.post("/tools/open_gripper", json={}, headers=headers)
+                    assert opening.is_success, opening.text
+                    assert rdk.Item("Gripper", rl.ITEM_TYPE_ROBOT).Joints().list() == pytest.approx([-40])
+                    invalid = app.post("/tools/abb_assembly", headers=headers, json={"step": "add_o_ring"})
+                    assert invalid.status_code == 409, invalid.text
+                    assert controller.get("/health").json()["executor_state"] == "COMPLETED"
+                    for params, stage in (
+                        ({"step": "place_first_tube", "slot": 3}, "first_tube_on_plate"),
+                        ({"step": "add_o_ring"}, "o_ring_on_first_tube"),
+                        ({"step": "add_second_tube", "slot": 2}, "assembly_in_gripper"),
+                        ({"step": "place_finished_assembly", "hole": 4}, "empty"),
+                    ):
+                        move = app.post("/tools/abb_assembly", headers=headers, json=params)
+                        assert move.is_success, move.text
+                        assert read_scene()["abb_assembly"]["stage"] == stage
+                    inventory = read_scene()
+                    assert inventory["destinations"]["hole_4"]["occupied"]
+                    assert {key for key, part in inventory["objects"].items() if part["location"] == "hole_4"} == {
+                        "tube1_03", "tube2_02", "ring_12",
+                    }
+                    reset = action("reset", scene=item["id"], robot=arm)
+                    assert reset.is_success, reset.text
+                    listing = reset.json()
+                    assert read_scene()["objects"]["tube1_03"]["available"]
+                    assert not read_scene()["destinations"]["hole_4"]["occupied"]
         result = action("connect", scene=demo_id, robot="UR5e")
         assert result.is_success, result.text
         listing = result.json()

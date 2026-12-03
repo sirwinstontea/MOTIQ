@@ -71,6 +71,7 @@ export const ARM_TASK_TOOLS = new Set([
   'home', 'move_above', 'open_gripper',
   'get_speed', 'set_speed', 'status', 'reset_simulation_fault',
   'scene', 'follow_path', 'circle_object', 'place_on_table', 'move_object_on_table',
+  'abb_assembly',
 ]);
 const genericMotionNames = new Set([
   'move_up', 'move_down', 'move_left', 'move_right', 'move_forward', 'move_backward', 'move_joint',
@@ -110,8 +111,18 @@ const destParam = {
 const armTools: Tool[] = [
   {
     name: 'scene',
-    description: 'Read registered objects, collision tags, table dimensions/base-frame pose, and named destinations. No movement.',
+    description: 'Read registered objects, named destinations and live scene state, including ABB tube colors, slots, assembly stage and occupied holes. No movement.',
     parameters: params({}),
+  },
+  {
+    name: 'abb_assembly',
+    description: 'Run one stage in the ABB pick-and-place simulation. Read arm_scene first. Give slot for either tube step, hole for finished assembly placement, and neither for add_o_ring.',
+    parameters: params({
+      step: { type: 'string', enum: ['place_first_tube', 'add_o_ring', 'add_second_tube', 'place_finished_assembly'] },
+      slot: { type: 'integer', minimum: 1, maximum: 12, description: 'Exact available slot on the requested tube type pallet' },
+      hole: { type: 'integer', minimum: 1, maximum: 12, description: 'Exact empty hole on the finished-parts board' },
+      speed_percent: speedParam,
+    }, ['step']),
   },
   {
     name: 'follow_path',

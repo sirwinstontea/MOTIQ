@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 
+from .abb_assembly import AbbAssembly
 from .config import SafetyConfig, load_robot_config, load_scene_config
 from .models import ErrorCode, RobotControlError
 
@@ -61,3 +62,4 @@ def prepare(controller):
     if overlapping:
         controller._write_collision_pairs(rl.COLLISION_OFF, overlapping)
     controller._verify_collision_map(before - contacts)
+    controller.abb_assembly = AbbAssembly(controller, gripper, table)

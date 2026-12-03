@@ -179,7 +179,7 @@ async function runArmTool(name: string, args: Record<string, unknown>, url: stri
   if (ARM_TASK_TOOLS.has(name)) {
     // whole tasks run in robot_controller; a pick can take a while in RoboDK, so wait up to 3 minutes
     if (url) return post(`${url}/tools/${name}`, args, 180000);
-    if (['follow_path', 'circle_object', 'place_on_table', 'move_object_on_table'].includes(name))
+    if (['follow_path', 'circle_object', 'place_on_table', 'move_object_on_table', 'abb_assembly'].includes(name))
       return { ok: false, error: 'This action needs the RoboDK simulation controller; no arm bridge is configured.' };
     return simulate('arm', name, args);
   }

@@ -26,7 +26,7 @@ class Capabilities(BaseModel):
     dof: int
     simulation: bool
     motion_enabled: bool
-    gripper: Literal["symbolic", "none", "disabled"]
+    gripper: Literal["symbolic", "mechanism", "none", "disabled"]
     path_check: Literal["collision", "feasibility_only", "none"]
     feedback_source: FeedbackSource
     cartesian_relative: bool = False
