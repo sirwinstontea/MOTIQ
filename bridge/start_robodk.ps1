@@ -3,6 +3,7 @@ param(
     [string]$SimVisionUrl = '',
     [string]$RoboDKPath = 'C:\RoboDK\bin\RoboDK.exe',
     [switch]$PrepareSimulationScene,
+    [switch]$Restart,
     [switch]$CheckOnly
 )
 
@@ -13,11 +14,70 @@ $controllerRoot = Join-Path $projectRoot 'robot_controller'
 $appRoot = Join-Path $projectRoot 'groky-app'
 $pythonExe = Join-Path $controllerRoot '.venv\Scripts\python.exe'
 $nodeExe = (Get-Command node.exe -ErrorAction Stop).Source
+$bridgeScript = Join-Path $PSScriptRoot 'motiq_bridge.py'
+$expoCli = Join-Path $appRoot 'node_modules\expo\bin\cli'
+$stackPorts = @(8080, 8081, 8765, 8771)
 $children = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 $logRoot = Join-Path $env:TEMP ('motiq-stack-' + [guid]::NewGuid().ToString('N'))
 
 function Read-Health([string]$Url) {
     try { return Invoke-RestMethod -Uri $Url -TimeoutSec 3 } catch { return $null }
+}
+
+function Test-LocalPort([int]$Port) {
+    $probe = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $probe.Connect('127.0.0.1', $Port)
+        return $true
+    } catch [System.Net.Sockets.SocketException] {
+        return $false
+    } finally { $probe.Dispose() }
+}
+
+function Stop-ExistingStack {
+    $occupied = @($stackPorts | Where-Object { Test-LocalPort $_ })
+    if (-not $occupied.Count) { return }
+
+    $expectedCommand = @{
+        8080 = [regex]::Escape($bridgeScript) + '"?\s+--host 127\.0\.0\.1 --port 8080\s+--controller http://127\.0\.0\.1:8765\b.*\s--sim(?:\s|$)'
+        8081 = [regex]::Escape($expoCli) + '"?\s+start --web --localhost --port 8081 --clear$'
+        8765 = '\s-m robot_control\.cli serve --backend robodk_sim\b.*\s--host 127\.0\.0\.1 --port 8765$'
+        8771 = '\s-m robot_chooser serve --host 127\.0\.0\.1 --port 8771$'
+    }
+    $listeners = netstat.exe -ano -p tcp
+    $services = foreach ($port in $occupied) {
+        $line = $listeners | Select-String "^\s*TCP\s+127\.0\.0\.1:${port}\s+\S+\s+LISTENING\s+(\d+)\s*$"
+        if (@($line).Count -ne 1) { throw "Port $port is occupied by an unverified listener." }
+        $processId = [int]$line.Matches[0].Groups[1].Value
+        $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $processId"
+        if (-not $owner -or ([string]$owner.CommandLine).Trim() -notmatch $expectedCommand[$port]) {
+            throw "Port $port (PID $processId) is occupied by an unverified service."
+        }
+        if ($port -in @(8765, 8771)) {
+            # The Windows Python venv launcher is the parent of the listening Python process.
+            $parent = Get-CimInstance Win32_Process -Filter ('ProcessId = ' + $owner.ParentProcessId)
+            if (-not $parent -or $parent.ExecutablePath -ne $pythonExe -or $parent.CreationDate -gt $owner.CreationDate) {
+                throw "Port $port (PID $processId) does not belong to this checkout's Python environment."
+            }
+        }
+        [pscustomobject]@{ Port = $port; Process = Get-Process -Id $processId }
+    }
+
+    if (8765 -in $occupied) {
+        $health = Read-Health 'http://127.0.0.1:8765/health'
+        if ($health.backend -ne 'robodk_sim' -or -not $health.simulation -or $health.task_active -ne $false) {
+            throw 'Restart requires an idle RoboDK simulation controller.'
+        }
+    }
+    foreach ($service in $services) {
+        if (-not $service.Process.HasExited) { Stop-Process -InputObject $service.Process }
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while (@($occupied | Where-Object { Test-LocalPort $_ }).Count) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'A previous MOTIQ service still holds a launcher port.' }
+        Start-Sleep -Milliseconds 250
+    }
+    Write-Host '[OK] Previous MOTIQ services stopped'
 }
 
 function Test-VoiceServer {
@@ -73,14 +133,11 @@ if ($CheckOnly) {
 }
 
 if (-not (Test-Path -LiteralPath $pythonExe)) { throw 'Missing robot_controller virtual environment.' }
-foreach ($port in @(8771, 8765, 8080, 8081)) {
-    $probe = [System.Net.Sockets.TcpClient]::new()
-    try {
-        $probe.Connect('127.0.0.1', $port)
-        throw "Port $port is already occupied. Stop the old MOTIQ service before starting this stack."
-    } catch [System.Net.Sockets.SocketException] {
-        # No listener: available.
-    } finally { $probe.Dispose() }
+if ($Restart) { Stop-ExistingStack }
+foreach ($port in $stackPorts) {
+    if (Test-LocalPort $port) {
+        throw "Port $port is already occupied. Use -Restart to stop verified MOTIQ services from this checkout."
+    }
 }
 
 New-Item -ItemType Directory -Path $logRoot | Out-Null
@@ -90,6 +147,8 @@ $savedEnv = @{}
 $overrides = @{
     'BRIDGE_KEY' = [guid]::NewGuid().ToString('N');
     'REAL_ARM' = '0'; 'SIM' = '1'; 'PYTHONDONTWRITEBYTECODE' = '1';
+    'MOTIQ_ROBODK_DESKTOP_PATH' = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RoboDKPath);
+    'MOTIQ_PREPARE_SIMULATION_SCENE' = [int]$PrepareSimulationScene.IsPresent;
     'EXPO_PUBLIC_ARM_URL' = 'http://127.0.0.1:8080';
     'EXPO_PUBLIC_CHOOSER_URL' = 'http://127.0.0.1:8771'
 }
@@ -107,14 +166,6 @@ try {
     }
     Write-Host "Selected robot: $($selection.hardware.active_robot) (RoboDK simulation)"
 
-    $rdkProbe = [System.Net.Sockets.TcpClient]::new()
-    try { $rdkProbe.Connect('127.0.0.1', 20500) } catch {
-        if (-not (Test-Path -LiteralPath $RoboDKPath)) { throw 'Open RoboDK manually or pass -RoboDKPath.' }
-        # RoboDK is deliberately kept open when this script exits; no robot motion is requested.
-        Start-Process -FilePath $RoboDKPath -WindowStyle Hidden | Out-Null
-        Start-Sleep -Seconds 5
-    } finally { $rdkProbe.Dispose() }
-
     $visionFile = Join-Path $controllerRoot 'runs\vision_bridge.json'
     $detectorArgs = '--detector mock'
     $visionArgs = ''
@@ -125,18 +176,9 @@ try {
         $detectorArgs = '--detector vision_file --vision-file "' + $visionFile + '"'
         $visionArgs = ' --sim-vision --vision ' + $SimVisionUrl + ' --vision-file "' + $visionFile + '"'
     }
-    if ($PrepareSimulationScene) {
-        # Explicit station edit, before any executor exists: no robot moves, no station replacement or save.
-        Push-Location $controllerRoot
-        try {
-            & $pythonExe -B -m robot_control.cli prepare-simulation --repair-resting-contacts
-            if ($LASTEXITCODE -ne 0) { throw 'Simulation scene preparation refused; inspect its error before starting.' }
-        } finally { Pop-Location }
-    }
     $controller = Start-ServiceProcess 'controller' $pythonExe ('-m robot_control.cli serve --backend robodk_sim ' + $detectorArgs + ' --host 127.0.0.1 --port 8765') $controllerRoot
     $health = Wait-Service 'robot_controller' 'http://127.0.0.1:8765/health' $controller
     if ($health.backend -ne 'robodk_sim' -or -not $health.simulation) { throw 'Controller is not RoboDK simulation.' }
-    $bridgeScript = Join-Path $PSScriptRoot 'motiq_bridge.py'
     $bridge = Start-ServiceProcess 'bridge' $pythonExe ('"' + $bridgeScript + '" --host 127.0.0.1 --port 8080 --controller http://127.0.0.1:8765 --robot-chooser http://127.0.0.1:8771 --sim' + $visionArgs) $projectRoot
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
@@ -148,10 +190,10 @@ try {
         Start-Sleep -Milliseconds 500
     } while ($true)
     Write-Host '[OK] Bridge authenticated; hardware disabled'
-    $expoCli = Join-Path $appRoot 'node_modules\expo\bin\cli'
     $expo = Start-ServiceProcess 'expo' $nodeExe ('"' + $expoCli + '" start --web --localhost --port 8081 --clear') $appRoot
     Wait-Service 'Expo web' 'http://localhost:8081/status' $expo | Out-Null
     Write-Host "Open http://localhost:8081 in your browser. Logs: $logRoot"
+    Write-Host 'Manage the simulator from Robots > RoboDK scene.'
     Write-Host "Voice endpoint: $TokenUrl (existing server, started in a separate terminal)"
     Write-Host 'Keep this terminal open. Ctrl+C stops only the services started here (not RoboDK).'
     while ($true) {

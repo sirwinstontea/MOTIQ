@@ -1729,6 +1729,8 @@ class Bridge:
             out["ursim"] = {"auto_start": True, "container": self.ursim.container, "ui": URSIM_UI}
         try:
             h = self._get("/health")
+            desktop = h.get("robodk_desktop")
+            out["robodk_desktop"] = desktop
             if h.get("scene_changing"):
                 return {**out, "model": h.get("model"), "dof": h.get("dof"), "simulation": True,
                         "controller": {"backend": "robodk_sim", "mode": "simulation", "state": "Changing scene", "busy": True}}
@@ -1737,23 +1739,35 @@ class Bridge:
                 listing = self._get("/simulation/scenes")
                 if self.scene_revision == expected:
                     self.update_station_config(listing)
+            backend = h.get("backend")
             # model/dof/simulation come from the controller (robot-chooser selection), not a hard-coded UR5e label
             out["model"] = f"{h.get('model', 'unknown')} (robot_controller)"
             out["dof"] = h.get("dof")
             out["simulation"] = h.get("simulation")
             out["perception"] = {"detector": h.get("detector"),
                                  "simulated_camera_required": bool(getattr(self, "sim_vision", False)),
-                                 "position_source": "robodk_station_geometry" if h.get("backend") == "robodk_sim" else "backend"}
-            st = self._get("/robot/state")
-            out["controller"] = {"backend": h.get("backend"), "state": st.get("executor_state"),
-                                 "mode": st.get("mode"), "gripper": st.get("gripper_state"),
-                                 "fault": (st.get("latched_error") or {}).get("message"),
-                                 "capabilities": st.get("capabilities"),
-                                 "motion_limits": st.get("motion_limits"),
-                                 "workspace": st.get("workspace"), "busy": st.get("busy")}
-            out["speed_percent"] = st.get("speed_percent")
+                                 "position_source": "robodk_station_geometry" if backend == "robodk_sim" else "backend"}
+            if desktop and not desktop["connected"]:
+                out["controller"] = {"backend": backend, "mode": "simulation",
+                                     "state": "Disconnected" if desktop["running"] else "RoboDK closed"}
+            elif backend == "robodk_sim" and h.get("task_active"):
+                # Path checks and moves use the same RoboDK API connection as live telemetry.
+                out["controller"] = {"backend": backend, "state": h.get("executor_state"), "mode": "simulation",
+                                     "workspace": h.get("workspace"), "busy": True}
+                out["speed_percent"] = h.get("speed_percent")
+            else:
+                st = self._get("/robot/state")
+                out["controller"] = {"backend": backend, "state": st.get("executor_state"),
+                                     "mode": st.get("mode"), "gripper": st.get("gripper_state"),
+                                     "fault": (st.get("latched_error") or {}).get("message"),
+                                     "capabilities": st.get("capabilities"),
+                                     "motion_limits": st.get("motion_limits"),
+                                     "workspace": st.get("workspace"), "busy": st.get("busy")}
+                out["speed_percent"] = st.get("speed_percent")
         except Exception as e:
             out.update(ok=False, controller={"error": f"unreachable: {e.__class__.__name__}"})
+            if out.get("robodk_desktop"):
+                out["robodk_desktop"] = {**out["robodk_desktop"], "connected": False}
         if self.vision:
             try:
                 r = self.http.get(f"{self.vision}/health", timeout=2.0)
@@ -1877,7 +1891,7 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
     async def station_access(request: Request, call_next):
         nonlocal scene_changing, active_tools
         path = request.url.path
-        change = request.method == "POST" and path.startswith("/simulation/scenes/")
+        change = request.method == "POST" and path.startswith(("/simulation/scenes/", "/simulation/desktop/"))
         tool = ((path.startswith("/tools/") and path != "/tools/stop") or
                 (request.method == "GET" and path == "/simulation/scenes"))
         if (change and (active_tools or scene_changing)) or (tool and scene_changing):
@@ -1951,7 +1965,8 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
         if bridge.controller_backend != "robodk_sim":
             return JSONResponse({"ok": False, "error": "RoboDK simulation required"}, status_code=409)
         try:
-            res = bridge.http.request(method, f"{bridge.controller}/simulation/scenes{path}", json=body, timeout=60)
+            timeout = 100 if path.startswith("/desktop/") else 60
+            res = bridge.http.request(method, f"{bridge.controller}/simulation{path}", json=body, timeout=timeout)
             data = res.json()
         except (httpx.HTTPError, ValueError):
             return JSONResponse({"ok": False, "error": "Could not reach the simulation controller"}, status_code=502)
@@ -1962,7 +1977,7 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
 
     @app.get("/simulation/scenes")
     def station_list():
-        return station_request("GET", "")
+        return station_request("GET", "/scenes")
 
     @app.post("/simulation/scenes/{action}")
     async def station_change(action: str, request: Request):
@@ -1973,7 +1988,13 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
         except ValueError:
             return JSONResponse({"ok": False, "error": "Invalid scene selection"}, status_code=400)
         from starlette.concurrency import run_in_threadpool
-        return await run_in_threadpool(station_request, "POST", "/" + action, body)
+        return await run_in_threadpool(station_request, "POST", "/scenes/" + action, body)
+
+    @app.post("/simulation/desktop/{action}")
+    def desktop_change(action: str):
+        if action not in ("open", "close"):
+            return JSONResponse({"ok": False, "error": "Unknown RoboDK desktop action"}, status_code=404)
+        return station_request("POST", "/desktop/" + action)
 
     @app.post("/speed")
     async def set_speed(request: Request):

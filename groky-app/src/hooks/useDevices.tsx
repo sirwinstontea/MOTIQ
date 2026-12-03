@@ -17,26 +17,32 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    let armMissedCheck = false;
+    let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
-      const res = await Promise.all(ids.map(ping));
+      const results = await Promise.all(ids.map(async (id) => [id, await ping(id)] as const));
       if (!alive) return;
       const now = Date.now();
+      const missedArm = results.some(([id, result]) => id === 'arm' && result.state === 'offline');
+      const firstArmMiss = missedArm && !armMissedCheck;
+      armMissedCheck = missedArm;
       setStatus(
         (prev) =>
           Object.fromEntries(
-            ids.map((id, i) => [
-              id,
-              { ...res[i], checkedAt: now, lastOnline: res[i].state === 'offline' ? prev[id].lastOnline : now },
-            ]),
+            results.map(([id, result]) => {
+              // A single missed poll should not flip a connected arm offline.
+              if (id === 'arm' && firstArmMiss && prev[id].state === 'online') return [id, prev[id]];
+              return [id, { ...result, checkedAt: now, lastOnline: result.state === 'offline' ? prev[id].lastOnline : now }];
+            }),
           ) as Record<DeviceId, DeviceStatus>,
       );
       setReady(true);
+      timer = setTimeout(check, 4000);
     };
     check();
-    const t = setInterval(check, 4000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, []);
 

@@ -102,7 +102,7 @@ class RoboDKSimController(RobotController):
         return self.rm.UR_2_Pose([p.x * 1000.0, p.y * 1000.0, p.z * 1000.0, p.rx, p.ry, p.rz])
 
     # ------------------------------------------------------------ lifecycle
-    def connect(self):
+    def connect(self, *, require_simulate: bool = False):
         self.rl, self.rm = _import_robodk()
         rl = self.rl
         if not _port_open("127.0.0.1", self.port):
@@ -112,7 +112,7 @@ class RoboDKSimController(RobotController):
                     f"RoboDK GUI is not running on 127.0.0.1:{self.port}. Start it with "
                     f"{self.start_script} (or pass --start-robodk).")
         try:
-            kwargs = {"port": self.port}
+            kwargs = {"port": self.port, "robodk_ip": "127.0.0.1"} if not self.start_robodk else {"port": self.port}
             if self.start_robodk:
                 kwargs["robodk_path"] = self.start_script  # launcher sets LD_LIBRARY_PATH
             self.RDK = rl.Robolink(**kwargs)
@@ -126,7 +126,11 @@ class RoboDKSimController(RobotController):
         except (AttributeError, OSError):
             pass
 
-        self._enforce_simulate()
+        if require_simulate:
+            if self.RDK.RunMode() != rl.RUNMODE_SIMULATE:
+                raise RobotControlError(ErrorCode.MODE_VIOLATION, "switch RoboDK to simulation mode before connecting")
+        else:
+            self._enforce_simulate()
         self._select_robot()
         self.ensure_table_collision_pairs()
         self._add_missing_targets()

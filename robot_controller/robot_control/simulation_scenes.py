@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import math
+import struct
 import sys
+import time
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
-from .backends.robodk_sim import RoboDKSimController
+from .backends.robodk_sim import RoboDKSimController, _import_robodk
 from .config import RobotConfig, SafetyConfig, SceneConfig, load_scene_config
 from .models import ErrorCode, RobotControlError
 from .scene_registry import SceneRegistry
@@ -55,16 +57,108 @@ def _align_legacy_demo_frame(controller):
 
 
 class SimulationScenes:
-    def __init__(self, executor):
+    def __init__(self, executor, desktop=None, *, prepare=False):
         self.current = executor
+        self.desktop = desktop
+        self.prepare = prepare
         self.revision = uuid4().hex
         self.initial_profile = (executor.robot_cfg, executor.safety_cfg, executor.scene.cfg)
-        controller = executor.c
-        self.path = None
+        self.path = self._loaded_path(executor.c)
+
+    @staticmethod
+    def _loaded_path(controller):
         if isinstance(controller, RoboDKSimController) and controller.connected:
             filename = controller.RDK.getParam("FILE_OPENSTATION")
             if filename:
-                self.path = Path(filename).resolve()
+                return Path(filename).resolve()
+        return None
+
+    def desktop_status(self, *, verify_station=False):
+        if self.desktop is None:
+            return None
+        running = self.desktop.listening()
+        connected = running and self.current.c.connected
+        if connected and verify_station and not self.current.task_active:
+            try:
+                connected = self.current.c.station.Valid(check_deleted=True) and self.current.c.robot.Valid(check_deleted=True)
+            except Exception:
+                connected = False
+        return {"running": running, "connected": connected}
+
+    def open_desktop(self):
+        self.desktop.open()
+        old = self.current
+        if old.c.connected:
+            try:
+                if old.c.station.Valid(check_deleted=True) and old.c.robot.Valid(check_deleted=True):
+                    return
+            except Exception:
+                pass  # The OS may have reopened RoboDK with a new API session.
+            old.c.disconnect()
+        profile, safety, scene = self.initial_profile
+        backend = RoboDKSimController(profile, scene, port=old.c.port)
+        candidate = TaskExecutor(backend, profile, safety, SceneRegistry(scene), old.detector,
+                                 on_event=old.on_event, on_step=old.on_step)
+        try:
+            for attempt in range(4):
+                try:
+                    backend.connect(require_simulate=True)
+                    break
+                # The SDK can report an incomplete reply while a new station is loading.
+                except (OSError, struct.error, RobotControlError) as e:
+                    if backend.RDK is not None:
+                        backend.RDK.Disconnect()
+                    backend.disconnect()
+                    if attempt == 3 or (isinstance(e, RobotControlError) and
+                                        e.code not in (ErrorCode.BACKEND_ERROR, ErrorCode.BACKEND_NOT_CONNECTED)):
+                        raise
+                    time.sleep(1)
+            candidate._require(candidate.policy.check_backend(backend))
+            if self.prepare:
+                _align_legacy_demo_frame(backend)
+                backend.repair_resting_contacts()
+            limits = candidate.motion_limits
+            backend.apply_motion_limits(limits.tcp_speed_m_s, limits.tcp_accel_m_s2,
+                                        limits.joint_speed_rad_s, limits.joint_accel_rad_s2)
+            path = self._loaded_path(backend)
+        except Exception:
+            backend.disconnect()
+            raise
+        self._publish(candidate, path)
+
+    def close_desktop(self):
+        if self.desktop.listening():
+            rl, _ = _import_robodk()
+            rdk = rl.Robolink(robodk_ip="127.0.0.1", port=self.desktop.port)
+            try:
+                if rdk.RunMode() != rl.RUNMODE_SIMULATE:
+                    raise RobotControlError(ErrorCode.MODE_VIOLATION, "close RoboDK from its window while outside simulation mode")
+                previous = rdk.ActiveStation()
+                try:
+                    for station in rdk.getOpenStations():
+                        if rdk.ActiveStation() != station:
+                            rdk.setActiveStation(station)
+                        self._require_idle_arms(rdk, rl)
+                finally:
+                    if previous.Valid() and rdk.ActiveStation() != previous:
+                        rdk.setActiveStation(previous)
+                self.desktop.request_close()
+            finally:
+                rdk.Disconnect()
+        if self.desktop.listening():
+            return "Finish closing RoboDK in its window if it prompts you to save."
+        self.current.c.disconnect()
+        self.path = None
+        self.revision = uuid4().hex
+        return "RoboDK closed."
+
+    def _publish(self, new, path):
+        old = self.current
+        new._tasks, new._idem, new._ids = old._tasks, old._idem, old._ids
+        self.current = new
+        self.path = path
+        self.revision = uuid4().hex
+        old.c.disconnect()
 
     def files(self):
         files = {}
@@ -76,10 +170,12 @@ class SimulationScenes:
 
     def listing(self):
         files = self.files()
+        desktop = self.desktop_status(verify_station=True)
+        active = self.path if desktop is None or desktop["connected"] else None
         return {"ok": True, "revision": self.revision,
                 "scenes": [{"id": key, "name": path.stem} for key, path in files.items()],
-                "active": next((key for key, path in files.items() if path == self.path), None),
-                "robot": self.current.robot_cfg.robot_item_name}
+                "active": next((key for key, path in files.items() if path == active), None),
+                "robot": self.current.robot_cfg.robot_item_name, "desktop": desktop}
 
     def _guard(self):
         old = self.current.c
@@ -87,12 +183,18 @@ class SimulationScenes:
             raise RobotControlError(ErrorCode.MODE_VIOLATION, "scene selection requires a RoboDK simulation")
         if self.current.task_active:
             raise RobotControlError(ErrorCode.BUSY, "wait for the current task to finish")
+        if self.desktop and not self.desktop_status()["connected"]:
+            raise RobotControlError(ErrorCode.BACKEND_NOT_CONNECTED, "open RoboDK before selecting a scene")
         old._station_setup_guard()
         if old.station != old.RDK.ActiveStation():
             raise RobotControlError(ErrorCode.PRECONDITION_FAILED, "activate the connected station in RoboDK first")
-        for arm in old.RDK.ItemList(old.rl.ITEM_TYPE_ROBOT):
-            if arm.Busy() or arm.ConnectedState()[0] != old.rl.ROBOTCOM_DISCONNECTED:
-                raise RobotControlError(ErrorCode.BUSY, "the current station has a moving or driver-connected robot")
+        self._require_idle_arms(old.RDK, old.rl)
+
+    @staticmethod
+    def _require_idle_arms(rdk, rl):
+        for arm in rdk.ItemList(rl.ITEM_TYPE_ROBOT):
+            if arm.Busy() or arm.ConnectedState()[0] != rl.ROBOTCOM_DISCONNECTED:
+                raise RobotControlError(ErrorCode.BUSY, "a station has a moving or driver-connected robot")
 
     @contextmanager
     def _open(self, path):
@@ -211,11 +313,7 @@ class SimulationScenes:
             arm = next(a for a in arms if a.Name() == name)
             new = self._connect(path, station, arm)
             # Preserve task receipts and idempotency across a session-local reconnection.
-            new._tasks, new._idem, new._ids = old._tasks, old._idem, old._ids
             old.c.station.Delete()
-            self.current = new
-            self.path = path
-            self.revision = uuid4().hex
-            old.c.disconnect()
+            self._publish(new, path)
             new.c.RDK.setActiveStation(station)
         return self.listing()

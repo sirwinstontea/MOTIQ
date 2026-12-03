@@ -51,10 +51,12 @@ def _authorized(header: str, user: str, password: str) -> bool:
     return False
 
 
-def create_app(ex: TaskExecutor, *, auth: tuple[str, str] | None = None) -> FastAPI:
+def create_app(ex: TaskExecutor, *, auth: tuple[str, str] | None = None, stations: SimulationScenes | None = None) -> FastAPI:
     """``auth=(user, password)`` protects every route except /health."""
     app = FastAPI(title="robot_control (simulation only)", version="0.1.0")
-    stations = SimulationScenes(ex) if ex.c.backend_name == "robodk_sim" else None
+    if ex.c.backend_name == "robodk_sim":
+        stations = stations or SimulationScenes(ex)
+        ex = stations.current
     if stations:
         # RoboDK item lookups and collision queries depend on a global active station.
         # Drain in-flight requests before opening a file, and reject overlapping commands.
@@ -70,7 +72,7 @@ def create_app(ex: TaskExecutor, *, auth: tuple[str, str] | None = None) -> Fast
                 if request.url.path == "/health" and request.method == "GET":
                     return JSONResponse({**health(), "scene_changing": True})
                 return JSONResponse({"error": {"message": "station change in progress"}}, status_code=409)
-            if request.method == "POST" and request.url.path.startswith("/simulation/scenes/"):
+            if request.method == "POST" and request.url.path.startswith(("/simulation/scenes/", "/simulation/desktop/")):
                 if ex.task_active:
                     return JSONResponse({"error": {"message": "a robot task is running"}}, status_code=409)
                 changing = True
@@ -93,6 +95,25 @@ def create_app(ex: TaskExecutor, *, auth: tuple[str, str] | None = None) -> Fast
         if not stations:
             raise HTTPException(409, "scene selection requires RoboDK simulation")
         return {**stations.listing(), "scene_config": ex.scene.cfg.model_dump(mode="json")}
+
+    @app.post("/simulation/desktop/{action}")
+    def desktop_change(action: Literal["open", "close"], request: Request):
+        nonlocal ex
+        if not stations or not stations.desktop or not request.client or request.client.host not in ("127.0.0.1", "::1"):
+            raise HTTPException(403, "RoboDK desktop controls require the local Windows launcher")
+        try:
+            if action == "open":
+                stations.open_desktop()
+                message = "RoboDK connected."
+            else:
+                message = stations.close_desktop()
+        except RobotControlError:
+            raise
+        except Exception as e:
+            raise HTTPException(409, f"Could not {action} RoboDK: {e}") from e
+        finally:
+            ex = stations.current
+        return {**station_list(), "message": message}
 
     @app.post("/simulation/scenes/{action}")
     def station_change(action: Literal["inspect", "connect", "reset"], choice: StationChoice, request: Request):
@@ -133,7 +154,10 @@ def create_app(ex: TaskExecutor, *, auth: tuple[str, str] | None = None) -> Fast
         return {"process": "ok", "backend": ex.c.backend_name, "executor_state": ex.state.value,
                 "model": ex.robot_cfg.model, "dof": ex.robot_cfg.dof,
                 "simulation": ex.c.backend_name in ("mock", "robodk_sim", "ursim_sync"),
+                "task_active": ex.task_active, "speed_percent": ex.speed_percent,
+                "workspace": ex.safety_cfg.workspace.model_dump(mode="json"),
                 "scene_revision": stations.revision if stations else None,
+                "robodk_desktop": stations.desktop_status() if stations else None,
                 "note": "health is not a claim of physical motion readiness"}
 
     @app.get("/", response_class=HTMLResponse)

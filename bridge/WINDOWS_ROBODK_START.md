@@ -62,6 +62,12 @@ cd C:\Users\josea\GROK_HACK\MOTIQ
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\bridge\start_robodk.ps1
 ```
 
+En **http://localhost:8081**, abre **Robots → RoboDK scene**. Si RoboDK está cerrado, pulsa **Open RoboDK**.
+Si ya está abierto y el controlador perdió la conexión, pulsa **Reconnect RoboDK**. Selecciona una estación y
+pulsa **Connect** junto al robot que quieras controlar. **Close RoboDK → Confirm close** solicita el cierre normal
+de la ventana. Si RoboDK pregunta si quieres guardar, responde en su ventana. MOTIQ sigue abierto y puedes volver
+a iniciar RoboDK desde la app. Al abrirlo de nuevo se carga la estación configurada para el arranque.
+
 También puedes usar **Terminal → Run Task → MOTIQ: RoboDK local stack** en VS Code. No abras ese VS Code desde
 la terminal que contiene la clave.
 
@@ -83,11 +89,15 @@ antes del siguiente y configura una clave efímera compartida entre Bridge y Exp
 Mantén abierta esta terminal. Ctrl+C cierra sus servicios; deja abiertos RoboDK y el servidor de tokens separado.
 Los logs de simulación van a una carpeta temporal `motiq-stack-*` indicada en la terminal.
 
+Si quedan servicios en segundo plano después de cerrar PowerShell, añade `-Restart` al comando de inicio.
+El lanzador comprueba que los procesos pertenecen a esta copia de MOTIQ y que el controlador no tiene una tarea activa.
+Puedes combinar `-Restart` con `-PrepareSimulationScene` para corregir contactos de reposo al conectar a la estación de demo.
+
 ## 3. Comprobar sin mover robots
 
 1. Espera `[OK]` y abre **http://localhost:8081**, no una versión antigua desplegada en HTTPS.
 2. Recarga tras reiniciar Expo y permite el micrófono.
-3. En Robots, confirma **Arm online**, el modelo seleccionado y `simulation: true`.
+3. En Robots, pulsa **Open RoboDK** si hace falta y confirma el modelo conectado.
 4. Activa el micrófono y di «Hola», sin pedir movimientos. Solo una conversación confirma la autenticación
    completa; OPTIONS correcto no demuestra que xAI haya aceptado la clave.
 5. Si falla, revisa si el servidor de tokens está disponible o devuelve un error de autenticación. No publiques

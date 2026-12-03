@@ -48,6 +48,33 @@ def test_station_change_excludes_other_commands(make_executor, monkeypatch):
         assert client.get("/robot/state").status_code == 200
 
 
+def test_desktop_controls_remain_available_without_robodk(make_executor, monkeypatch):
+    from types import SimpleNamespace
+
+    ex = make_executor()
+    ex.c.backend_name = "robodk_sim"
+    ex.c.connected = False
+    desktop = SimpleNamespace(listening=lambda: ex.c.connected)
+    stations = SimulationScenes(ex, desktop)
+
+    def open_desktop():
+        ex.c.connected = True
+
+    monkeypatch.setattr(stations, "open_desktop", open_desktop)
+    with TestClient(create_app(ex, stations=stations), client=("127.0.0.1", 50000)) as client:
+        assert client.get("/health").json()["robodk_desktop"] == {"running": False, "connected": False}
+        assert client.get("/simulation/scenes").json()["desktop"]["running"] is False
+        ex._active = "running"
+        assert client.post("/simulation/desktop/open").status_code == 409
+        ex._active = None
+        response = client.post("/simulation/desktop/open")
+        assert response.status_code == 200
+        assert client.get("/health").json()["robodk_desktop"]["connected"] is True
+        ex.c.connected = False  # Simulate closing the simulator outside MOTIQ.
+        assert client.post("/simulation/desktop/close").json()["message"] == "RoboDK closed."
+        assert client.get("/simulation/scenes").json()["scenes"]
+
+
 @pytest.mark.integration
 def test_scene_switch_and_reset_via_bridge(robot_cfg, safety_cfg, monkeypatch):
     """Run on a disposable RoboDK instance using MOTIQ_SCENE_TEST_PORT."""

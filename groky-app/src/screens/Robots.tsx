@@ -8,7 +8,7 @@ import { Button, IconButton, IconChip, Pill, Slider } from '../components/ui';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import { ARM_ID_RE, CatalogArm, NewArm, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
-import { inspectStation, replaceStation, SceneList, stationList, StationRobot } from '../devices/bridge';
+import { changeRoboDKDesktop, inspectStation, replaceStation, RoboDKDesktop, SceneList, stationList, StationRobot } from '../devices/bridge';
 
 type ToolLine = Extract<Line, { kind: 'tool' }>;
 
@@ -18,12 +18,14 @@ export default function Robots({ lines, endVoice }: { lines: Line[]; endVoice: (
   const twoCols = width >= 1000;
   const { status } = useDevices();
   const controller = status.arm.info?.controller as { backend?: string } | undefined;
+  const desktop = status.arm.info?.robodk_desktop as RoboDKDesktop | undefined;
 
   return (
     <ScrollView contentContainerStyle={[s.page, width < 641 && { paddingHorizontal: 16 }]}>
       <Text style={s.title}>Robots</Text>
       <Text style={s.sub}>Live status, refreshed every few seconds.</Text>
-      {controller?.backend === 'robodk_sim' && <SceneSelector endVoice={endVoice} />}
+      {(desktop || controller?.backend === 'robodk_sim') &&
+        <SceneSelector endVoice={endVoice} running={desktop?.running} connected={desktop?.connected} />}
       <View style={[s.grid, twoCols && { flexDirection: 'row' }]}>
         {(Object.keys(devices) as DeviceId[]).map((id) => (
           <Card key={id} id={id} lines={lines} />
@@ -34,16 +36,19 @@ export default function Robots({ lines, endVoice }: { lines: Line[]; endVoice: (
   );
 }
 
-function SceneSelector({ endVoice }: { endVoice: () => void }) {
+function SceneSelector({ endVoice, running, connected }: { endVoice: () => void; running?: boolean; connected?: boolean }) {
   const s = useStyles(makeStyles);
   const { c } = useTheme();
   const [list, setList] = useState<SceneList | null>(null);
   const [selected, setSelected] = useState('');
   const [robots, setRobots] = useState<StationRobot[]>([]);
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [pending, setPending] = useState<{ action: 'connect' | 'reset'; scene: string; robot: string } | null>(null);
+  const [pending, setPending] = useState<{ action: 'connect' | 'reset'; scene: string; robot: string } | { action: 'close' } | null>(null);
+  const desktop = list?.desktop;
+  const available = !desktop || desktop.connected;
+  const activeScene = list?.scenes.find(row => row.id === list.active);
 
   async function refresh() {
     setBusy(true);
@@ -57,13 +62,13 @@ function SceneSelector({ endVoice }: { endVoice: () => void }) {
     finally { setBusy(false); }
   }
   useEffect(() => {
+    if (busy) return;
     let active = true;
     stationList()
       .then(result => { if (active) setList(result); })
-      .catch(e => { if (active) setError(String(e)); })
-      .finally(() => { if (active) setBusy(false); });
+      .catch(e => { if (active) setError(String(e)); });
     return () => { active = false; };
-  }, []);
+  }, [busy, running, connected]);
 
   async function inspect(scene: string) {
     if (!list) return;
@@ -83,6 +88,10 @@ function SceneSelector({ endVoice }: { endVoice: () => void }) {
 
   async function confirm() {
     if (!list || !pending) return;
+    if (pending.action === 'close') {
+      await manageDesktop('close');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -100,37 +109,60 @@ function SceneSelector({ endVoice }: { endVoice: () => void }) {
     } finally { setPending(null); setBusy(false); }
   }
 
+  async function manageDesktop(action: 'open' | 'close') {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setSelected('');
+    setRobots([]);
+    try {
+      endVoice();
+      const result = await changeRoboDKDesktop(action);
+      setList(result);
+      setMessage(result.message ?? '');
+    } catch (e) {
+      setError(String(e));
+      try { setList(await stationList()); } catch { setList(null); }
+    } finally { setPending(null); setBusy(false); }
+  }
+
   return (
     <View style={[s.card, { marginBottom: 16 }]}>
       <View style={[s.kv, { flexWrap: 'wrap' }]}>
         <View style={{ flex: 1 }}>
           <Text style={s.name}>RoboDK scene</Text>
-          {list && <Text style={s.k}>{list.scenes.find(row => row.id === list.active)?.name ?? 'Current station'} · {list.robot}</Text>}
+          {list && <Text style={s.k}>{available ? `${activeScene?.name ?? 'Current station'} · ${list.robot}`
+            : desktop?.running ? 'RoboDK open · controller disconnected' : 'RoboDK closed'}</Text>}
         </View>
         <Button label="Refresh" size="sm" disabled={busy} onPress={refresh} />
-        {list?.active && <Button label="Reset scene" size="sm" disabled={busy}
+        {desktop && !desktop.connected && <Button label={desktop.running ? 'Reconnect RoboDK' : 'Open RoboDK'}
+          size="sm" variant="primary" disabled={busy} onPress={() => manageDesktop('open')} />}
+        {desktop?.running && <Button label="Close RoboDK" size="sm" disabled={busy} onPress={() => setPending({ action: 'close' })} />}
+        {available && list?.active && <Button label="Reset scene" size="sm" disabled={busy}
           onPress={() => setPending({ action: 'reset', scene: list.active!, robot: list.robot })} />}
       </View>
       {list?.scenes.length === 0 && <Text style={s.k}>Add a .rdk file to robot_controller/stations, then refresh.</Text>}
       <View style={[s.formRow, { flexWrap: 'wrap' }]}>
-        {list?.scenes.map(row => <Button key={row.id} label={row.name} size="sm" disabled={busy}
+        {list?.scenes.map(row => <Button key={row.id} label={row.name} size="sm" disabled={busy || !available}
           variant={selected === row.id ? 'primary' : 'secondary'} onPress={() => inspect(row.id)} />)}
       </View>
-      {robots.map(robot => <View key={robot.name} style={s.kv}>
+      {available && robots.map(robot => <View key={robot.name} style={s.kv}>
         <View style={{ flex: 1 }}><Text style={s.v}>{robot.name}</Text>
           {!!robot.reason && <Text style={s.k}>{robot.reason}</Text>}</View>
         <Button label="Connect" size="sm" disabled={busy || !!robot.reason}
           onPress={() => setPending({ action: 'connect', scene: selected, robot: robot.name })} />
       </View>)}
       {pending && <View style={{ gap: 8 }}>
-        <Text style={s.v}>Load the saved {list?.scenes.find(row => row.id === pending.scene)?.name} scene and connect to {pending.robot}? This discards unsaved changes in the current simulation.</Text>
+        <Text style={s.v}>{pending.action === 'close'
+          ? 'Close RoboDK? If RoboDK asks you to save, finish closing it in the RoboDK window.'
+          : `Load the saved ${list?.scenes.find(row => row.id === pending.scene)?.name} scene and connect to ${pending.robot}? This discards unsaved changes in the current simulation.`}</Text>
         <View style={s.formRow}>
-          <Button label={pending.action === 'reset' ? 'Confirm reset' : 'Switch scene'} variant="primary"
-            disabled={busy} onPress={confirm} />
+          <Button label={{ close: 'Confirm close', reset: 'Confirm reset', connect: 'Switch scene' }[pending.action]} variant="primary"
+            disabled={busy || (pending.action !== 'close' && !available)} onPress={confirm} />
           <Button label="Cancel" disabled={busy} onPress={() => setPending(null)} />
         </View>
       </View>}
-      {busy && <Text style={s.k}>Loading station…</Text>}
+      {(busy || (!list && !error)) && <Text style={s.k}>Working with RoboDK…</Text>}
       {!!message && <Text style={s.k}>{message}</Text>}
       {!!error && <Text style={[s.k, { color: c.bad }]}>{error}</Text>}
     </View>
@@ -374,7 +406,7 @@ function Card({ id, lines }: { id: DeviceId; lines: Line[] }) {
   const running = actions.find((a) => a.ok === undefined);
   const recent = actions.slice(-5).reverse();
 
-  const info = Object.entries(st.info ?? {}).filter(([k]) => k !== 'ok' && k !== 'speed_percent');
+  const info = Object.entries(st.info ?? {}).filter(([k]) => !['ok', 'speed_percent', 'robodk_desktop'].includes(k));
   const battery = typeof st.info?.battery === 'number' ? (st.info.battery as number) : null;
 
   const stop = async () => {

@@ -68,31 +68,39 @@ export async function resetArmSimulation(): Promise<ToolResult> {
   return url ? post(`${url}/simulation/reset`, {}, 10000) : { ok: false, error: 'No arm bridge configured' };
 }
 
+export type RoboDKDesktop = { running: boolean; connected: boolean };
 export type SceneList = {
   revision: string;
   active: string | null;
   robot: string;
   scenes: { id: string; name: string }[];
+  desktop: RoboDKDesktop | null;
+  message?: string;
 };
 export type StationRobot = { name: string; reason: string | null };
 
-async function stationRequest<T>(action = '', body?: object): Promise<T> {
-  const res = await request(`${devices.arm.url}/simulation/scenes${action}`, {
-    method: body ? 'POST' : 'GET',
+async function stationRequest<T>(path: string, method = 'GET', body?: object): Promise<T> {
+  const res = await request(`${devices.arm.url}/simulation${path}`, {
+    method,
     body: body && JSON.stringify(body),
-  }, 65000);
+  }, path.startsWith('/desktop/') ? 105000 : 65000);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error?.message ?? data.error ?? data.detail ?? `HTTP ${res.status}`);
   return data;
 }
 
-export const stationList = () => stationRequest<SceneList>();
+export const stationList = () => stationRequest<SceneList>('/scenes');
 export const inspectStation = (scene: string, revision: string) =>
-  stationRequest<{ robots: StationRobot[] }>('/inspect', { scene, revision });
+  stationRequest<{ robots: StationRobot[] }>('/scenes/inspect', 'POST', { scene, revision });
 export const replaceStation = (action: 'connect' | 'reset', scene: string, robot: string, revision: string) => {
   armGeneration++;
-  return stationRequest<SceneList>(`/${action}`, { scene, robot, revision });
+  return stationRequest<SceneList>(`/scenes/${action}`, 'POST', { scene, robot, revision });
 };
+
+export function changeRoboDKDesktop(action: 'open' | 'close') {
+  armGeneration++;
+  return stationRequest<SceneList>(`/desktop/${action}`, 'POST');
+}
 
 // opts.armReal: the user approved this voice plan on the REAL arm while the bridge runs SIM=1, so the arm calls
 // carry X-Arm-Target: real. Without it, a SIM=1 bridge runs them on URSim + RoboDK.
@@ -212,7 +220,8 @@ export async function ping(id: DeviceId): Promise<Health> {
     const pa = (info as { physical_arm?: { sim?: unknown } } | undefined)?.physical_arm;
     if (pa) bridgeSim[id] = pa.sim === true;
     if (info && typeof info === 'object') bridgeReal[id] = ((info as { real_arm?: RealArmStatus }).real_arm ?? null);
-    return { state: res.ok ? 'online' : 'offline', ms: Date.now() - started, info };
+    const desktop = info?.robodk_desktop as RoboDKDesktop | undefined;
+    return { state: res.ok && desktop?.connected !== false ? 'online' : 'offline', ms: Date.now() - started, info };
   } catch {
     return { state: 'offline' };
   }

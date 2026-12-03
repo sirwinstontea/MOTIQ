@@ -244,6 +244,8 @@ def cmd_prepare_simulation(args) -> int:
 def cmd_serve(args) -> int:
     import uvicorn
     from .api.app import create_app
+    from .robodk_desktop import RoboDKDesktop
+    from .simulation_scenes import SimulationScenes
     password = os.environ.get("ROBOT_API_PASSWORD", "")
     user = os.environ.get("ROBOT_API_USER", "operator")
     if args.host not in ("127.0.0.1", "localhost", "::1") and len(password) < 12:
@@ -251,9 +253,15 @@ def cmd_serve(args) -> int:
               "Set ROBOT_API_PASSWORD (12+ chars) to enable HTTP Basic auth.", file=sys.stderr)
         return 2
     ex = build_executor(args)
-    ex.start()
+    stations = None
+    desktop_path = os.environ.get("MOTIQ_ROBODK_DESKTOP_PATH")
+    if os.name == "nt" and desktop_path and ex.c.backend_name == "robodk_sim" and args.host in ("127.0.0.1", "localhost", "::1"):
+        desktop = RoboDKDesktop(desktop_path, ex.c.port)
+        stations = SimulationScenes(ex, desktop, prepare=os.environ.get("MOTIQ_PREPARE_SIMULATION_SCENE") == "1")
+    else:
+        ex.start()
     auth = (user, password) if password else None
-    uvicorn.run(create_app(ex, auth=auth), host=args.host, port=args.port, log_level="info",
+    uvicorn.run(create_app(ex, auth=auth, stations=stations), host=args.host, port=args.port, log_level="info",
                 proxy_headers=False)
     return 0
 

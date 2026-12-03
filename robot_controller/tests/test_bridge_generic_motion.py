@@ -47,6 +47,42 @@ def fake_bridge():
     return b
 
 
+def test_bridge_health_does_not_wait_for_busy_robodk_telemetry():
+    import httpx
+    from fastapi.testclient import TestClient
+
+    b = fake_bridge()
+    b.controller = "http://127.0.0.1:8765"
+    b.vision = ""
+    b.scene = {}
+    b.seen = {}
+    calls = []
+    task_active = True
+
+    def handle(request):
+        calls.append(request.url.path)
+        if request.url.path == "/health":
+            return httpx.Response(200, json={
+                "backend": "robodk_sim", "simulation": True, "model": "UR5e",
+                "executor_state": "MOVING" if task_active else "FAULT", "task_active": task_active,
+            })
+        return httpx.Response(503, json={"error": "RoboDK telemetry unavailable"})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        b.http = client
+        api = TestClient(mb.create_app(b, "test-bridge-key"))
+        headers = {"X-Bridge-Key": "test-bridge-key"}
+        response = api.get("/health", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["controller"]["state"] == "MOVING"
+        assert response.json()["controller"]["busy"] is True
+        assert calls == ["/health"]
+
+        task_active = False
+        assert api.get("/health", headers=headers).status_code == 503
+        assert calls == ["/health", "/health", "/robot/state"]
+
+
 def test_voice_reset_uses_same_controller_endpoint_without_a_task():
     import httpx
     b = fake_bridge()
