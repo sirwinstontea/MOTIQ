@@ -32,6 +32,7 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
   const [traces, setTraces] = useState<Trace[]>([]);
   const [muted, setMuted] = useState(false);
   const [mic, setMic] = useState(false); // mic streaming; false = typed chat only
+  const [directSimulation, setDirectSimulation] = useState(false);
   const streaming = useRef(false);
 
   const mutedRef = useRef(muted);
@@ -62,27 +63,25 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
     session.setToolErrorHandler(onToolError ?? null);
   }, [session, onToolError]);
 
-  const onBuffer = (b: { data: ArrayBuffer; sampleRate: number }) => {
+  const onBuffer = useCallback((b: { data: ArrayBuffer; sampleRate: number }) => {
     if (mutedRef.current) return levelRef.current?.(0);
     levelRef.current?.(session.wantsAudio ? level(b.data) : 0);
     // iOS often ignores the requested rate and hands us 48k; browsers give 44.1k/48k
     session.appendAudio(resample(b.data, b.sampleRate, SAMPLE_RATE));
-  };
-  const onBufferRef = useRef(onBuffer);
-  onBufferRef.current = onBuffer;
+  }, [session]);
 
   // native: expo-audio's stream. On web it is null, so the browser mic (webMic) is used instead.
   const { stream: nativeStream } = useAudioStream({
     sampleRate: SAMPLE_RATE,
     channels: 1,
     encoding: 'int16',
-    onBuffer: (b) => onBufferRef.current(b),
+    onBuffer,
   });
   const webMic = useRef<WebMic | null>(null);
   const stream = useMemo(
     () => ({
       start: async () => {
-        if (Platform.OS === 'web') webMic.current = await startWebMic((b) => onBufferRef.current(b));
+        if (Platform.OS === 'web') webMic.current = await startWebMic(onBuffer);
         else await nativeStream.start();
       },
       stop: () => {
@@ -92,7 +91,7 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
         } else nativeStream.stop();
       },
     }),
-    [nativeStream],
+    [nativeStream, onBuffer],
   );
 
   // voice: connect if needed, then turn the mic on (also upgrades a typed-only session)
@@ -166,6 +165,10 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
       setLooker: (fn: Looker | null) => session.setLooker(fn),
       setSkills: (runner: SkillRunner | null) => session.setSkills(runner),
       refreshTools: () => session.refreshTools(),
+      setDirectSimulation: (enabled: boolean) => {
+        session.setDirectSimulation(enabled);
+        setDirectSimulation(enabled);
+      },
       emergencyStop: () => session.emergencyStop(),
       clear: () => {
         setLines([]);
@@ -175,7 +178,7 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
     [session],
   );
 
-  return { status, lines, traces, muted, setMuted, mic, start, end, say, ...actions };
+  return { status, lines, traces, muted, setMuted, mic, directSimulation, start, end, say, ...actions };
 }
 
 export type Voice = ReturnType<typeof useVoice>;

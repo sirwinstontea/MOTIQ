@@ -1,11 +1,16 @@
 import { Platform } from 'react-native';
 import env, { SAMPLE_RATE } from '../lib/config';
-import { bridgeIsSim, bridgeRealArm, devices, grokTools, runTool } from '../devices';
+import { bridgeIsPhysical, bridgeIsSim, bridgeRealArm, devices, grokTools, runTool } from '../devices';
 import {
+  approveDirectSimulation,
   approvedNow,
   approvedTarget,
   currentPlan,
+  expire,
+  isNo,
+  isYes,
   needsArmApproval as needsApproval,
+  normalizeUtterance,
   propose,
   reject,
   userSaid,
@@ -30,17 +35,7 @@ type Events = {
 
 const pretty = (name: string) => name.replace(/_/g, ' ');
 
-// Arm motion, simulation fault reset + run_skill: locked until the user approves Motion's plan,
-// including in the simulator — never auto-run after Show Motion / a voice ask.
-// arm_touch_teach_save only records an offset; it does not move the arm.
-
-// where an approved arm plan can run. SIM=1 bridge: URSim + RoboDK, and the physical arm too when /health says it
-// is reachable (then the user picks). SIM=0 bridge: only the real arm.
-function armPlaces(): { choice: boolean; target: Target; realMissing?: boolean } {
-  if (!bridgeIsSim('arm')) return { choice: false, target: 'real' };
-  const real = bridgeRealArm('arm');
-  return real?.reachable ? { choice: true, target: 'sim' } : { choice: false, target: 'sim', realMissing: true };
-}
+const explicitApproval = (name: string) => name === 'run_skill' || name === 'arm_reset_simulation_fault';
 let seq = 0;
 const uid = () => `${Date.now().toString(36)}${seq++}`;
 
@@ -61,6 +56,11 @@ export class VoiceSession {
   // the robot actions that ran for the latest spoken request, handed to the app so it can save them as a skill
   private cmd: VoiceCommand | null = null;
   private onCommand: ((cmd: VoiceCommand) => void) | null = null;
+  private directSimulation = false;
+  private userRequest = false;
+  private motionRevision = 0;
+  private motionFailed = false;
+  private motionQueue = Promise.resolve();
 
   constructor(private on: Events) {
     this.player.onDone = () => {
@@ -78,6 +78,26 @@ export class VoiceSession {
 
   setSkills(runner: SkillRunner | null) {
     this.skills = runner;
+  }
+
+  setDirectSimulation(enabled: boolean) {
+    if (this.directSimulation === enabled) return;
+    this.directSimulation = enabled;
+    this.invalidateMotion();
+    this.send({ type: 'session.update', session: { instructions: this.instructions() } });
+  }
+
+  private instructions() {
+    return PROMPT + (this.directSimulation
+      ? '\nTalk: Direct simulation is ON. For a requested simulation task call propose_plan once for the full sequence. If it returns ready, briefly state the plan and run each step in order without waiting for yes. Keep asking only for missing task details. Call propose_plan with confirmation="explicit" for a saved skill or simulation fault reset.'
+      : '\nTalk: Direct simulation is OFF. Ask once for approval of the full task. After yes, execute its steps in order without asking again.');
+  }
+
+  private invalidateMotion() {
+    this.motionRevision++;
+    this.userRequest = false;
+    this.motionFailed = false;
+    expire();
   }
 
   setCommandHandler(fn: ((cmd: VoiceCommand) => void) | null) {
@@ -98,6 +118,7 @@ export class VoiceSession {
   // Show Motion: the user demonstrated a task on camera and commented it. Motion answers out loud with what it
   // understood, proposes the plan, and only runs after an explicit yes (simulator or real arm).
   teach(d: { summary: string; skillId: string; skillName: string; transcript?: string }) {
+    this.invalidateMotion();
     const said = d.transcript?.trim() ? `\nWhat they said while showing it: "${d.transcript.trim()}"` : '';
     this.sendText(
       `[I just showed you a task through the camera, a short video where I explained it out loud.${said}\n` +
@@ -207,7 +228,7 @@ export class VoiceSession {
       this.send({
         type: 'session.update',
         session: {
-          instructions: PROMPT,
+          instructions: this.instructions(),
           voice: env.voice,
           turn_detection: { type: 'server_vad' },
           audio: {
@@ -238,6 +259,7 @@ export class VoiceSession {
     ws.onerror = () => this.error('connection error');
     ws.onclose = (e) => {
       if (this.ws === ws) {
+        this.invalidateMotion();
         if (e.code !== 1000) this.error(`closed (${e.code}) ${e.reason ?? ''}`.trim());
         this.ws = null;
         this.player.stop();
@@ -247,6 +269,7 @@ export class VoiceSession {
   }
 
   stop() {
+    this.invalidateMotion();
     const ws = this.ws;
     this.ws = null;
     ws?.close(1000);
@@ -309,6 +332,14 @@ export class VoiceSession {
   // the user's own words decide a pending plan; Grok's words never do
   private answerPlan(text: string, via: 'voice' | 'typed') {
     const r = userSaid(text, via);
+    const normalized = normalizeUtterance(text);
+    if (r === 'rejected' || isNo(normalized)) {
+      reject();
+      this.invalidateMotion();
+    } else if (r === 'new_request' || (r === null && !(approvedNow() && isYes(normalized)))) {
+      this.invalidateMotion();
+      this.userRequest = true;
+    }
     if (r === 'approved')
       this.trace({
         kind: 'plan',
@@ -316,12 +347,13 @@ export class VoiceSession {
         detail: currentPlan()?.say,
         ok: true,
       });
-    if (r === 'need_target') this.trace({ kind: 'plan', title: 'Waiting for you to pick: simulation or real arm?', ok: false });
+    if (r === 'need_target') this.trace({ kind: 'plan', title: 'Waiting for explicit confirmation of the motion target', ok: false });
     if (r === 'rejected') this.trace({ kind: 'plan', title: 'You said no: the arm stays still', ok: false });
   }
 
   async emergencyStop() {
     reject(); // a stop also withdraws any approval
+    this.invalidateMotion();
     this.player.stop();
     const t0 = Date.now();
     const res = await runTool('stop', {});
@@ -380,7 +412,7 @@ export class VoiceSession {
         this.set('acting');
         const args = ev.arguments && ev.arguments !== '{}' ? ev.arguments : undefined;
         this.trace({ kind: 'plan', title: `Decided: ${pretty(ev.name)}`, detail: args });
-        this.calls.push(this.call(ev.name, ev.call_id, ev.arguments));
+        this.calls.push(this.schedule(ev.name, ev.call_id, ev.arguments));
         break;
       }
 
@@ -407,7 +439,19 @@ export class VoiceSession {
     this.heard = null;
   }
 
-  private async call(name: string, call_id: string, raw: string) {
+  private schedule(name: string, callId: string, args: string) {
+    if (name === 'stop') {
+      reject();
+      this.invalidateMotion();
+    }
+    if (!needsApproval(name)) return this.call(name, callId, args);
+    const revision = this.motionRevision;
+    const next = this.motionQueue.then(() => this.call(name, callId, args, revision));
+    this.motionQueue = next.then(() => {}, () => {});
+    return next;
+  }
+
+  private async call(name: string, call_id: string, raw: string, revision = this.motionRevision) {
     const id = uid();
     const t0 = Date.now();
     this.line({ id, kind: 'tool', name, args: raw, at: t0 });
@@ -417,48 +461,67 @@ export class VoiceSession {
     } catch {}
 
     let res: Record<string, unknown> & { ok: boolean };
-    const locked = needsApproval(name) && !approvedNow() && !(await waitForAnswer());
+    const motion = needsApproval(name);
+    const cancelled = () => revision !== this.motionRevision || this.motionFailed;
+    const locked = motion && !cancelled() && !approvedNow() && !(await waitForAnswer());
     if (name === 'propose_plan') {
       const steps = Array.isArray(args.steps) ? args.steps.map(String) : [];
       const say = String(args.say ?? steps.join(', '));
-      const simOnly = !devices.arm.url;
-      const places = simOnly ? { choice: false, target: 'sim' as Target } : armPlaces();
-      propose(say, steps, places);
-      const ask = places.choice
-        ? 'ask "Shall I do it in the simulation or on the real arm?". Do NOT call arm tools or run_skill until they pick one. A plain "yes" is not enough: ask which. Spoken or typed yes/no is the approval — there is no on-screen Approve card.'
-        : `ask "Shall I do it${places.target === 'real' ? ' on the real arm' : ''}?". Do NOT call arm tools or run_skill until they say yes or no. Spoken or typed yes/no is the approval — there is no on-screen Approve card.` +
-          (simOnly || places.target === 'sim' ? ' The arm runs in simulation, but a yes is still required.' : '');
-      res = {
-        ok: true,
-        status: 'waiting_for_approval',
-        ...(places.choice ? { choice: ['simulation', 'real arm'] } : {}),
-        ...(simOnly ? { simulated: true } : {}),
-        note: `Now tell the user this plan out loud in one or two short sentences and ${ask}`,
-      };
-      const title = places.choice
-        ? 'Plan: waiting for you to pick simulation or real arm'
-        : places.target === 'real'
-          ? 'Plan for the real arm: waiting for your yes'
-          : 'Plan: waiting for your yes';
+      const physical = !!devices.arm.url && bridgeIsPhysical('arm');
+      const hybrid = !!devices.arm.url && bridgeIsSim('arm');
+      const target: Target = args.target === 'real' || args.target === 'sim'
+        ? args.target
+        : !this.directSimulation && physical ? 'real' : 'sim';
+      const requireTarget = target === 'real' && !physical;
+      const explicit = args.confirmation === 'explicit';
+      const auto = this.directSimulation && target === 'sim' && !explicit;
+      const continuation = target === 'sim' && approvedTarget() === 'sim' && !explicit;
+      let title = 'Plan held';
+      if (this.motionFailed) {
+        res = { ok: false, error: 'The sequence stopped after a failed step. Report the failure and wait for a new request.' };
+      } else if (target === 'sim' && physical) {
+        this.invalidateMotion();
+        res = { ok: false, error: 'The connected bridge is in physical mode. Switch it to simulation to run this plan.' };
+      } else if (target === 'real' && (this.directSimulation || (!physical && !(hybrid && bridgeRealArm('arm')?.reachable)))) {
+        this.invalidateMotion();
+        res = { ok: false, error: this.directSimulation ? 'Turn off Direct simulation in Talk before requesting the physical arm.' : 'The physical arm is unavailable.' };
+      } else if (auto && !this.userRequest) {
+        res = { ok: false, error: 'Direct simulation is waiting for a new user request.' };
+      } else if (continuation || auto) {
+        if (!continuation) {
+          propose(say, steps, { choice: false, target: 'sim' });
+          approveDirectSimulation();
+        }
+        title = 'Simulation plan ready';
+        res = { ok: true, status: 'ready', target: 'sim',
+                note: 'Continue the current request in simulation. Execute the full plan in order without asking again. Stop the sequence on failure.' };
+      } else {
+        propose(say, steps, { choice: false, target, requireTarget });
+        title = target === 'real' ? 'Real arm plan: waiting for confirmation' : 'Simulation plan: waiting for confirmation';
+        res = { ok: true, status: 'waiting_for_approval', target,
+                note: requireTarget
+                  ? 'Ask for explicit confirmation, e.g. "Yes, on the real arm." A bare yes does not confirm the real arm.'
+                  : 'Ask for one yes for the whole plan. After approval, execute the agreed steps in order.' };
+      }
       this.trace({
         id,
         kind: 'plan',
         title,
         detail: [say, ...steps.map((x, i) => `${i + 1}. ${x}`)].join('\n'),
-        ok: true,
+        ok: res.ok,
         ms: Date.now() - t0,
       });
-    } else if (locked) {
-      const pending = currentPlan()?.state === 'pending';
-      const sim = !devices.arm.url;
+    } else if (motion && cancelled()) {
+      res = { ok: false, cancelled: true, error: 'This sequence was stopped or replaced. Wait for a new request.' };
+    } else if (locked || (explicitApproval(name) && currentPlan()?.via === 'direct_simulation')) {
       res = {
         ok: false,
         needs_approval: true,
-        error: pending
-          ? currentPlan()?.choice
-            ? 'The user has not picked yet. Ask them "In the simulation or on the real arm?" and wait for their answer.'
-            : `The user has not approved the plan yet. Ask them "Shall I do it${sim ? '' : ' on the real arm'}?" and wait for yes.`
-          : 'Not approved. First call propose_plan with what the arm will do, tell the user, and wait for their yes.',
+        error: currentPlan()?.requireTarget
+          ? 'Wait for explicit confirmation of the real arm, e.g. "Yes, on the real arm."'
+          : explicitApproval(name)
+            ? 'Register a plan with confirmation="explicit" and get a yes before running this tool.'
+            : 'Register a plan for the current request. If the plan is waiting for approval, get one yes for the whole sequence.',
       };
       this.trace({ id, kind: 'plan', title: `Held ${pretty(name)}: waiting for your approval`, ok: false, ms: Date.now() - t0 });
     } else if (name === 'camera_look') {
@@ -492,9 +555,13 @@ export class VoiceSession {
       this.skipCommand();
       // approved on the real arm while the bridge runs SIM=1: run the skill on the physical arm ('robot')
       const onReal = approvedTarget() === 'real' && bridgeIsSim('arm');
-      res = this.skills
-        ? await this.skills.run(String(args.skill), onReal ? 'robot' : undefined)
-        : { ok: false, error: 'skills unavailable' };
+      if (approvedTarget() === 'sim' && devices.arm.url && !bridgeIsSim('arm')) {
+        res = { ok: false, error: 'The arm bridge is not confirmed to be in simulation mode.' };
+      } else {
+        res = this.skills
+          ? await this.skills.run(String(args.skill), onReal ? 'robot' : undefined)
+          : { ok: false, error: 'skills unavailable' };
+      }
       this.trace({
         id,
         kind: 'tool',
@@ -534,7 +601,10 @@ export class VoiceSession {
     } else {
       this.trace({ id, kind: 'tool', title: `Running ${pretty(name)}` });
       // only arm calls of a plan approved on the real arm (SIM=1 bridge) go to the physical arm
-      res = await runTool(name, args, { armReal: approvedTarget() === 'real' && bridgeIsSim('arm') });
+      res = await runTool(name, args, {
+        armReal: !this.directSimulation && approvedTarget() === 'real' && bridgeIsSim('arm'),
+        forceSim: this.directSimulation || approvedTarget() === 'sim',
+      });
       // a spoken request that moved a robot: tell the app (it saves this as a skill)
       if (res.ok && this.cmd && !this.cmd.skip && isRobotTool(name)) {
         this.cmd.calls.push({ name, args });
@@ -551,6 +621,10 @@ export class VoiceSession {
       });
     }
 
+    if (motion && revision === this.motionRevision && !res.ok && !res.needs_approval && !res.cancelled) {
+      this.motionFailed = true;
+      expire();
+    }
     this.line({ id, kind: 'tool', name, args: raw, ok: res.ok, ms: Date.now() - t0, at: t0, speed: speedOf(res) });
     // skill runs report their own failures (useSkills.start); robot actions Grok ran directly are reported here
     if (!res.ok && !res.needs_approval && isRobotTool(name)) this.onToolError?.(pretty(name), String(res.error ?? res.status ?? 'failed'));
@@ -578,6 +652,8 @@ export class VoiceSession {
     this.calls = [];
 
     if (!calls.length) {
+      if (this.directSimulation && currentPlan()?.via === 'direct_simulation') expire();
+      this.userRequest = false;
       if (this.player.pending) {
         this.set('speaking');
         await this.player.flush();

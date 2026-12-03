@@ -1,5 +1,5 @@
 import { ReactNode, useState } from 'react';
-import { Animated, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Activity from '../components/Activity';
 import ControlBar from '../components/ControlBar';
 import Log from '../components/Log';
@@ -71,6 +71,18 @@ export default function Talk({ voice, level, wide, mobile, camera, stopButton }:
 
         <View style={s.bottom}>
           {stopButton}
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: voice.directSimulation }}
+            accessibilityLabel="Direct simulation"
+            accessibilityHint="Run requested simulation tasks without asking for confirmation"
+            onPress={() => voice.setDirectSimulation(!voice.directSimulation)}
+            style={[s.direct, voice.directSimulation && s.directOn]}
+          >
+            <Text style={[s.directLabel, voice.directSimulation && s.directLabelOn]}>
+              Direct simulation · {voice.directSimulation ? 'On' : 'Off'}
+            </Text>
+          </Pressable>
           {!typing && (
             <>
               <ControlBar
@@ -118,6 +130,11 @@ const makeStyles = (c: Colors) =>
     center: { alignItems: 'center', gap: 6 },
     caption: { ...type.caption, fontSize: 12, color: c.faint },
     bottom: { alignSelf: 'stretch', alignItems: 'center', gap: 8 },
+    direct: { paddingHorizontal: 14, minHeight: 40, justifyContent: 'center', borderRadius: radius.pill,
+      backgroundColor: c.panelHi, borderWidth: 1, borderColor: c.lineStrong },
+    directOn: { backgroundColor: c.accentSoft, borderColor: c.accent },
+    directLabel: { ...type.caption, color: c.dim },
+    directLabelOn: { color: c.accent },
     foot: { fontFamily: type.caption.fontFamily, fontSize: 10, lineHeight: 13, color: c.faint, textAlign: 'center' },
     side: { width: 340, gap: 16 },
   });

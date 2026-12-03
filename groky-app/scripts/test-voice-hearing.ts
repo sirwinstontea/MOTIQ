@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import {
   __resetForTests,
+  approveDirectSimulation,
+  approvedTarget,
   currentPlan,
   isNo,
   isYes,
@@ -23,6 +25,28 @@ const check = (name: string, fn: () => void) => {
     console.error(`FAIL ${name}\n  ${e.message}`);
   }
 };
+
+check('Direct simulation can approve a sequence and a new request expires it', () => {
+  __resetForTests();
+  propose('Assemble three tubes', ['place tube', 'fit ring', 'deliver'], { choice: false, target: 'sim' });
+  assert.equal(approveDirectSimulation(), true);
+  assert.equal(approvedTarget(), 'sim');
+  assert.equal(userSaid('Move the next tube to the assembly plate', 'typed'), 'new_request');
+  assert.equal(approvedTarget(), null);
+});
+
+check('Simulation default and physical confirmation are independent', () => {
+  __resetForTests();
+  propose('Place the assembly in slot 4', ['deliver'], { choice: false, target: 'sim' });
+  assert.equal(userSaid('sí', 'voice'), 'approved');
+  assert.equal(approvedTarget(), 'sim');
+  propose('Jog the physical arm', ['jog'], { choice: false, target: 'real', requireTarget: true });
+  assert.equal(approveDirectSimulation(), false);
+  assert.equal(userSaid('sí', 'voice'), 'need_target');
+  assert.equal(approvedTarget(), null);
+  assert.equal(userSaid('sí, en el brazo físico', 'voice'), 'approved');
+  assert.equal(approvedTarget(), 'real');
+});
 
 check('simulation motion, paths and reset require approval; scene queries do not', () => {
   for (const tool of ['arm_push', 'arm_follow_path', 'arm_circle_object', 'arm_place_on_table',

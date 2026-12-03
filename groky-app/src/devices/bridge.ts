@@ -15,6 +15,7 @@ export type Health = {
 const bridgeSim: Partial<Record<DeviceId, boolean>> = {};
 /** true when the PC stack runs SIM=1, so "real" runs go to URSim + RoboDK and never to the physical arm */
 export const bridgeIsSim = (id: DeviceId) => bridgeSim[id] === true;
+export const bridgeIsPhysical = (id: DeviceId) => bridgeSim[id] === false;
 
 // SIM=1 stacks also hold the PHYSICAL UR5e for "Run on real arm": its last /health status (null = no physical arm)
 export type RealArmStatus = { reachable: boolean; ready: boolean; ip?: string; note?: string; mode?: string; safety?: string };
@@ -28,14 +29,16 @@ export const setArmTargetReal = (on: boolean) => {
   armTargetReal = on;
 };
 
-async function request(url: string, init: RequestInit = {}, timeout = 15000) {
+async function request(url: string, init: RequestInit = {}, timeout = 15000, forceSim = false) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeout);
   // the app trusts the bridge's SIM flag (it skips the real-robot approval for RoboDK runs), so it also tells the
   // bridge: if that bridge turns out to drive the physical arm, it refuses instead of moving it
   const toArm = url.startsWith(devices.arm.url ?? '\0');
   const simOnly: Record<string, string> =
-    toArm && armTargetReal ? { 'X-Arm-Target': 'real' } : bridgeSim.arm && toArm ? { 'X-Require-Sim': '1' } : {};
+    toArm && forceSim ? { 'X-Require-Sim': '1' }
+      : toArm && armTargetReal ? { 'X-Arm-Target': 'real' }
+      : bridgeSim.arm && toArm ? { 'X-Require-Sim': '1' } : {};
   try {
     return await fetch(url, {
       ...init,
@@ -47,9 +50,9 @@ async function request(url: string, init: RequestInit = {}, timeout = 15000) {
   }
 }
 
-async function post(url: string, body: unknown, timeout?: number): Promise<ToolResult> {
+async function post(url: string, body: unknown, timeout?: number, forceSim = false): Promise<ToolResult> {
   try {
-    const res = await request(url, { method: 'POST', body: JSON.stringify(body) }, timeout);
+    const res = await request(url, { method: 'POST', body: JSON.stringify(body) }, timeout, forceSim);
     const data = await res.json().catch(() => ({}));
     return res.ok ? { ok: true, ...data } : { ok: false, status: res.status, ...data };
   } catch (e: any) {
@@ -58,6 +61,7 @@ async function post(url: string, body: unknown, timeout?: number): Promise<ToolR
 }
 
 export async function stopDevice(id: DeviceId): Promise<ToolResult> {
+  if (id === 'arm') armGeneration++;
   const url = devices[id].url;
   return url ? post(`${url}/tools/stop`, {}, 3000) : { ok: true, sim: true };
 }
@@ -107,7 +111,7 @@ export function changeRoboDKDesktop(action: 'open' | 'close') {
 export async function runTool(
   fullName: string,
   args: Record<string, unknown>,
-  opts: { armReal?: boolean } = {},
+  opts: { armReal?: boolean; forceSim?: boolean } = {},
 ): Promise<ToolResult> {
   if (fullName === 'stop') {
     const results = await Promise.all(deviceIds.map(stopDevice));
@@ -122,27 +126,27 @@ export async function runTool(
     await new Promise((r) => setTimeout(r, Math.min(10, Math.max(0, Number(args.seconds ?? 0.5))) * 1000));
     return { ok: true, waited: args.seconds };
   }
-  if (tool.id === 'arm') return queuedArm(tool.name, args, url, !!opts.armReal);
+  if (tool.id === 'arm') return queuedArm(tool.name, args, url, !!opts.armReal && !opts.forceSim, !!opts.forceSim);
   if (!url) return simulate(tool.id, tool.name, args);
   return post(`${url}/tools/${tool.name}`, args);
 }
 
 // null = simulated arm. Step moves run on the physical arm at 5 cm/s, so allow a minute.
-export function armSend() {
+export function armSend(forceSim = false) {
   const url = devices.arm.url;
-  return url ? (tool: string, body: Record<string, unknown>) => post(`${url}/tools/${tool}`, body, 60000) : null;
+  return url ? (tool: string, body: Record<string, unknown>) => post(`${url}/tools/${tool}`, body, 60000, forceSim) : null;
 }
 
 // Grok often sends several arm calls in one turn ("5 cm up, then down") and the session runs them together.
 // The arm can only do one thing at a time, so queue them in the order Grok asked. Stop bypasses the queue.
 let armQueue: Promise<unknown> = Promise.resolve();
 let armGeneration = 0;
-function queuedArm(name: string, args: Record<string, unknown>, url: string, real: boolean): Promise<ToolResult> {
+function queuedArm(name: string, args: Record<string, unknown>, url: string, real: boolean, forceSim: boolean): Promise<ToolResult> {
   // the queue runs one arm call at a time, so the real-arm header is switched on only for this call
   const generation = armGeneration;
   const next = armQueue.then(async () => {
-    if (generation !== armGeneration) return { ok: false, error: 'Scene selection changed' };
-    if (!real) return runArmTool(name, args, url);
+    if (generation !== armGeneration) return { ok: false, error: 'Queued motion cancelled by stop or a scene change' };
+    if (!real) return runArmTool(name, args, url, forceSim);
     setArmTargetReal(true);
     try {
       return { ...(await runArmTool(name, args, url)), target: 'real' };
@@ -162,9 +166,9 @@ export async function armPhysical(tool: 'ur_down_up' | 'ur_visit' | 'go_to_pose'
 }
 
 // Generic controller tasks are validated by robot_controller against the selected RoboDK model.
-async function runArmTool(name: string, args: Record<string, unknown>, url: string): Promise<ToolResult> {
+async function runArmTool(name: string, args: Record<string, unknown>, url: string, forceSim = false): Promise<ToolResult> {
   // camera on the arm head: on the real arm the bridge moves the camera around until it sees the object
-  if (name === 'detect' && url) return post(`${url}/tools/find`, { object: args.target ?? args.object }, 180000);
+  if (name === 'detect' && url) return post(`${url}/tools/find`, { object: args.target ?? args.object }, 180000, forceSim);
   if (name === 'detect') {
     const id = resolveObject(String(args.target ?? ''));
     if (!id)
@@ -178,7 +182,7 @@ async function runArmTool(name: string, args: Record<string, unknown>, url: stri
   }
   if (ARM_TASK_TOOLS.has(name)) {
     // whole tasks run in robot_controller; a pick can take a while in RoboDK, so wait up to 3 minutes
-    if (url) return post(`${url}/tools/${name}`, args, 180000);
+    if (url) return post(`${url}/tools/${name}`, args, 180000, forceSim);
     if (['follow_path', 'circle_object', 'place_on_table', 'move_object_on_table', 'abb_assembly'].includes(name))
       return { ok: false, error: 'This action needs the RoboDK simulation controller; no arm bridge is configured.' };
     return simulate('arm', name, args);
@@ -187,7 +191,7 @@ async function runArmTool(name: string, args: Record<string, unknown>, url: stri
     const v = await verify([String(args.expect ?? '')], !!url);
     return { ok: v.ok, sim: !url || undefined, seen: v.note, error: v.error };
   }
-  return runArm(name.toUpperCase(), args, armSend());
+  return runArm(name.toUpperCase(), args, armSend(forceSim));
 }
 
 // Arm speed lives in robot_controller (% of the selected robot's verified maximums). Changes apply from the next task.

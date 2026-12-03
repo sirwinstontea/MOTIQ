@@ -1,12 +1,9 @@
-// Motion approval. Motion (Grok voice or typed chat) may plan tasks and skills, but before the arm moves —
-// simulator or real — it must say what it will do (propose_plan) and get a spoken or typed yes ("yes", "go ahead",
-// "sì", "oui", "はい", …). No separate on-screen Approve card: voice/chat yes/no is enough. Skill files still use
-// Skills-tab approval for real-robot runs. The voice session refuses arm tools and run_skill until then (session.ts).
+// Motion registers a plan for voice and typed commands. The user can confirm the whole plan with a spoken or
+// typed yes. Skill files still use Skills-tab approval for real-robot runs.
 // A new request, a "no", a stop, or 5 minutes ends an approval. Grok can't approve its own plan.
 // Phrases cover every language Grok Voice lists as supported (docs.x.ai Speech to Speech), so a short yes/no in
 // the visitor's language still unlocks or cancels the plan after auto language detection.
-// When the PC stack runs SIM=1 and also holds the physical arm, the approval also says WHERE to run it:
-// 'sim' (URSim + RoboDK) or 'real' (the physical UR5e). A bare "yes" is then not enough: the user picks one.
+// Simulation can also be explicitly enabled without per-plan confirmation in Talk.
 import { useSyncExternalStore } from 'react';
 
 // Keep queries/speed management separate from approved motion and explicit fault recovery.
@@ -24,10 +21,11 @@ export type Plan = {
   state: 'pending' | 'approved' | 'rejected' | 'expired';
   at: number;
   approvedAt?: number;
-  via?: 'voice' | 'typed' | 'tap';
+  via?: 'voice' | 'typed' | 'tap' | 'direct_simulation';
   // where the approved plan runs. Fixed when there is nothing to choose; undefined until chosen when `choice`.
   target?: Target;
   choice: boolean; // the user must pick simulation or real arm
+  requireTarget?: boolean;
 };
 
 export type Target = 'sim' | 'real';
@@ -47,7 +45,7 @@ export const currentPlan = () => plan;
 export function propose(
   say: string,
   steps: string[],
-  opts: { choice: boolean; target?: Target } = { choice: false, target: 'sim' },
+  opts: { choice: boolean; target?: Target; requireTarget?: boolean } = { choice: false, target: 'sim' },
 ): Plan {
   const p: Plan = {
     id: `plan_${Date.now().toString(36)}`,
@@ -56,6 +54,7 @@ export function propose(
     state: 'pending',
     at: Date.now(),
     choice: opts.choice,
+    requireTarget: opts.requireTarget,
     target: opts.choice ? undefined : opts.target,
   };
   set(p);
@@ -65,6 +64,7 @@ export function propose(
 // a plan that needs a choice is only approved together with its target
 export function approve(via: Plan['via'], target?: Target): boolean {
   if (plan?.state !== 'pending') return false;
+  if (plan.requireTarget && target !== plan.target) return false;
   const t = target ?? plan.target;
   if (plan.choice && !t) return false;
   set({ ...plan, state: 'approved', approvedAt: Date.now(), via, target: t });
@@ -74,6 +74,11 @@ export function approve(via: Plan['via'], target?: Target): boolean {
 // where the currently approved plan runs (null = nothing approved)
 export function approvedTarget(): Target | null {
   return approvedNow() ? (plan?.target ?? null) : null;
+}
+
+export function approveDirectSimulation(): boolean {
+  if (plan?.target !== 'sim' || plan.choice) return false;
+  return approve('direct_simulation', 'sim');
 }
 
 export function reject() {
@@ -104,8 +109,8 @@ const NO =
 // "in simulation", "RoboDK", "on the real arm", "for real", "simulazione", "braccio reale".
 // Bare "sim" is Portuguese for yes, so it is not treated as the simulator.
 const SIM =
-  /\b(simulation|simulated|simulator|robodk|ursim|virtuale?|simulazione|simulato|simulata|simulatore)\b|\b(?:in|the) sim\b/;
-const REAL = /\b(real|physical|reale|vero|fisico|fisica)\b/;
+  /\b(simulation|simulated|simulator|simulaci[oó]n|robodk|ursim|virtuale?|simulazione|simulato|simulata|simulatore)\b|\b(?:in|the) sim\b/;
+const REAL = /\b(real|physical|reale|vero|f[ií]sico|f[ií]sica)\b/;
 const targetIn = (text: string): Target | 'both' | null => {
   const s = SIM.test(text);
   const r = REAL.test(text);
