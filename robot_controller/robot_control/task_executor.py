@@ -836,6 +836,8 @@ class TaskExecutor:
                 "release_source": g.source.value, "verification": verification}
 
     def _a_release(self, p, dl):
+        if self.robot_cfg.gripper_kind == "none":
+            raise RobotControlError(ErrorCode.UNSUPPORTED, "the selected station has no MOTIQ gripper control")
         g = self._grip()
         if g.holding_object_id:
             raise RobotControlError(ErrorCode.PRECONDITION_FAILED, "use place_object to release a held object")

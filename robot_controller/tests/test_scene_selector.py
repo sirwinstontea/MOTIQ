@@ -6,6 +6,7 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
+from robot_control import abb_pick_and_place
 from robot_control.api.app import create_app
 from robot_control.backends.robodk_sim import RoboDKSimController
 from robot_control.config import load_scene_config
@@ -149,6 +150,9 @@ def test_scene_switch_and_reset_via_bridge(robot_cfg, safety_cfg, monkeypatch):
             assert inspection.is_success, (item, inspection.text)
             assert rdk.ActiveStation() == previous
             choices = inspection.json()["robots"]
+            abb_station = item["name"] == abb_pick_and_place.NAME
+            if abb_station:
+                assert {r["name"] for r in choices if not r["reason"]} == {abb_pick_and_place.ROBOT}
             if item["id"] == multi.name:
                 assert {r["name"] for r in choices if not r["reason"]} == {"UR3e", "xArm5"}
             for arm in (row["name"] for row in choices if not row["reason"]):
@@ -161,6 +165,25 @@ def test_scene_switch_and_reset_via_bridge(robot_cfg, safety_cfg, monkeypatch):
                 assert sentinel in rdk.getOpenStations()
                 assert action("reset", scene=item["id"], robot=arm).status_code >= 400  # previous revision
                 listing = result.json()
+                if abb_station:
+                    assert state["capabilities"]["path_check"] == "collision"
+                    assert state["capabilities"]["gripper"] == "none"
+                    assert rdk.Collisions() == 0
+                    for tool, args in (
+                        ("home", {}),
+                        ("move_joint", {"joint_index": 1, "delta_deg": 5}),
+                    ):
+                        move = app.post(f"/tools/{tool}", json=args, headers=headers)
+                        assert move.is_success, move.text
+                    tcp = controller.get("/robot/state").json()["tcp_pose"]
+                    move = app.post("/tools/move_right", json={"distance_m": 0.01}, headers=headers)
+                    assert move.is_success, move.text
+                    after = controller.get("/robot/state").json()["tcp_pose"]
+                    assert after["y"] == pytest.approx(tcp["y"] - 0.01, abs=0.001)
+                    reset = action("reset", scene=item["id"], robot=arm)
+                    assert reset.is_success, reset.text
+                    assert controller.get("/robot/state").json()["joints"] == state["joints"]
+                    listing = reset.json()
         result = action("connect", scene=demo_id, robot="UR5e")
         assert result.is_success, result.text
         listing = result.json()

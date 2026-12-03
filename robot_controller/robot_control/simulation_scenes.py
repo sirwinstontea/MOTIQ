@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from . import abb_pick_and_place
 from .backends.robodk_sim import RoboDKSimController, _import_robodk
 from .config import RobotConfig, SafetyConfig, SceneConfig, load_scene_config
 from .models import ErrorCode, RobotControlError
@@ -166,6 +167,9 @@ class SimulationScenes:
             for path in sorted(directory.glob("*.rdk")):
                 if path.is_file() and path.resolve().parent == directory:
                     files[path.relative_to(ROOT).as_posix()] = path
+        abb = abb_pick_and_place.STATION
+        if abb.is_file() and abb.resolve() == abb:
+            files[abb.relative_to(ROOT).as_posix()] = abb
         return files
 
     def listing(self):
@@ -173,7 +177,11 @@ class SimulationScenes:
         desktop = self.desktop_status(verify_station=True)
         active = self.path if desktop is None or desktop["connected"] else None
         return {"ok": True, "revision": self.revision,
-                "scenes": [{"id": key, "name": path.stem} for key, path in files.items()],
+                "scenes": [
+                    {"id": key, "name": abb_pick_and_place.NAME, "tip": abb_pick_and_place.TIP}
+                    if path == abb_pick_and_place.STATION else {"id": key, "name": path.stem}
+                    for key, path in files.items()
+                ],
                 "active": next((key for key, path in files.items() if path == active), None),
                 "robot": self.current.robot_cfg.robot_item_name, "desktop": desktop}
 
@@ -218,8 +226,12 @@ class SimulationScenes:
                 finally:
                     rdk.setActiveStation(previous)
 
-    def _profile(self, name):
+    def _profile(self, name, path):
         initial, safety, scene = self.initial_profile
+        if path == abb_pick_and_place.STATION:
+            if name != abb_pick_and_place.ROBOT:
+                raise RobotControlError(ErrorCode.CONFIG_ERROR, "auxiliary mechanism in the ABB station")
+            return abb_pick_and_place.profile(safety)
         if name == initial.robot_item_name:
             return initial, safety, scene
         chooser, catalog = _catalog()
@@ -238,8 +250,9 @@ class SimulationScenes:
     def _connect(self, path, station, arm):
         old = self.current
         source = old.c
+        self._require_idle_arms(source.RDK, source.rl)
         name = arm.Name()
-        profile, safety, scene = self._profile(name)
+        profile, safety, scene = self._profile(name, path)
         configured = (ROOT / "robot_controller" / profile.station_path).resolve() if profile.station_path else None
         demo = path == configured
         cfg = profile.model_copy(update={"station_path": str(path), "station_name": station.Name(),
@@ -270,7 +283,9 @@ class SimulationScenes:
             if tool not in tools:
                 tool = arm.AddTool(arm.PoseTool(), f"MOTIQ station TCP ({name})")
         candidate._bind_robot(arm, tool, base)
-        if demo:
+        if path == abb_pick_and_place.STATION:
+            abb_pick_and_place.prepare(candidate)
+        elif demo:
             candidate.ensure_table_collision_pairs()
             _align_legacy_demo_frame(candidate)
             candidate.repair_resting_contacts()
@@ -303,7 +318,7 @@ class SimulationScenes:
                 for label, count in counts.items():
                     reason = "robot name is ambiguous in this station" if count > 1 else None
                     try:
-                        self._profile(label)
+                        self._profile(label, path)
                     except RobotControlError as e:
                         reason = e.message
                     rows.append({"name": label, "reason": reason})

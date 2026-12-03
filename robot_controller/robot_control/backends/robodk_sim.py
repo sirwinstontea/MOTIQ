@@ -228,14 +228,16 @@ class RoboDKSimController(RobotController):
 
     def capabilities(self):
         geom = self.connected and self._has_collision_geometry()
+        notes = ["RoboDK digital twin; collision results are not proof of physical clearance"]
+        if self.robot_cfg.gripper_kind == "symbolic":
+            notes.append("gripper is symbolic (object attach/detach in simulation)")
         return Capabilities(backend=self.backend_name, robot_model=self.robot_cfg.model, dof=self.robot_cfg.dof,
-                            simulation=True, motion_enabled=self.connected, gripper="symbolic",
+                            simulation=True, motion_enabled=self.connected, gripper=self.robot_cfg.gripper_kind,
                             path_check="collision" if geom else "feasibility_only",
                             feedback_source=FeedbackSource.SIMULATED,
                             cartesian_relative=True, joint_motion=True,
                             reference_frames=["base", "tool", "world"],
-                            notes=["RoboDK digital twin; collision results are not proof of physical clearance",
-                                   "gripper is symbolic (object attach/detach in simulation)"])
+                            notes=notes)
 
     # ------------------------------------------------------------- state
     def _require(self):

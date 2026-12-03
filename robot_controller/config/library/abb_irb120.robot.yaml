@@ -1,0 +1,24 @@
+# ABB IRB 120 in the RoboDK Pick and Place library station.
+model: IRB 120-3/0.6
+dof: 6
+backend: robodk_sim
+station_path: stations/06-Pick and Place/Assembly-and-Material-Handling-with-ABB-IRB-120-3-0-6-modified.rdk
+station_name: Assembly-and-Material-Handling-with-ABB-IRB-120-3-0-6
+robot_item_name: ABB IRB 120-3/0.6
+base_frame: ABB IRB 120-3/0.6 Base
+tool_frame: GripperTCP
+gripper_kind: none
+tcp_offset_m_rad: [0.0, 0.0, 0.07, 0.0, 0.0, 0.0]
+limits:
+  source: >-
+    Joint ranges checked against the embedded RoboDK model. Speeds, reach and payload from the ABB IRB 120
+    datasheet (ROBO149EN_C). TCP speed and acceleration use lower simulation caps.
+  joint_min_rad: [-2.87979327, -1.91986218, -1.57079633, -2.79252680, -2.09439510, -6.98131701]
+  joint_max_rad: [2.87979327, 1.91986218, 1.22173048, 2.79252680, 2.09439510, 6.98131701]
+  max_joint_speed_rad_s: [4.36332313, 4.36332313, 4.36332313, 5.58505361, 5.58505361, 7.33038286]
+  max_joint_accel_rad_s2: 4.0
+  max_tcp_speed_m_s: 1.0
+  max_tcp_accel_m_s2: 2.0
+  max_payload_kg: 3.0
+  reach_m: 0.58
+capabilities: [named_targets, path_check]

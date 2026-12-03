@@ -73,7 +73,7 @@ export type SceneList = {
   revision: string;
   active: string | null;
   robot: string;
-  scenes: { id: string; name: string }[];
+  scenes: { id: string; name: string; tip?: string }[];
   desktop: RoboDKDesktop | null;
   message?: string;
 };

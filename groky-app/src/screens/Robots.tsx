@@ -164,6 +164,7 @@ function SceneSelector({ endVoice, running, connected }: { endVoice: () => void;
       </View>}
       {(busy || (!list && !error)) && <Text style={s.k}>Working with RoboDK…</Text>}
       {!!message && <Text style={s.k}>{message}</Text>}
+      {available && activeScene?.tip && <Text style={s.k}>{activeScene.tip}</Text>}
       {!!error && <Text style={[s.k, { color: c.bad }]}>{error}</Text>}
     </View>
   );

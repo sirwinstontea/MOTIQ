@@ -1,0 +1,12 @@
+home_target: MOTIQ ABB home
+targets:
+  MOTIQ ABB home:
+    joints_rad: [0, 0.34906585, 0.34906585, 0, 0.61086524, 0]
+    description: Collision-checked jogging pose with the wrist clear of the saved singularity.
+motions:
+  go_home:
+    targets: [MOTIQ ABB home]
+    description: Move to the pose for Cartesian jogging.
+objects: {}
+destinations: {}
+patterns: {}
