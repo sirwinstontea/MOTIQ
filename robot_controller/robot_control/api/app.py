@@ -8,18 +8,28 @@ Health means "the process is up", not "safe to move".
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hmac
+from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from pathlib import Path
-
 from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict
 
 from ..action_registry import tool_specs
 from ..models import ErrorCode, RobotControlError
 from ..task_executor import TaskExecutor
+from ..simulation_scenes import SimulationScenes
+
+
+class StationChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scene: str
+    revision: str
+    robot: str | None = None
 
 _HTTP = {ErrorCode.BUSY: 409, ErrorCode.FAULT_LATCHED: 409, ErrorCode.DUPLICATE_TASK: 409,
          ErrorCode.UNKNOWN_ID: 404, ErrorCode.VALIDATION_ERROR: 422, ErrorCode.UNKNOWN_ACTION: 422}
@@ -44,6 +54,62 @@ def _authorized(header: str, user: str, password: str) -> bool:
 def create_app(ex: TaskExecutor, *, auth: tuple[str, str] | None = None) -> FastAPI:
     """``auth=(user, password)`` protects every route except /health."""
     app = FastAPI(title="robot_control (simulation only)", version="0.1.0")
+    stations = SimulationScenes(ex) if ex.c.backend_name == "robodk_sim" else None
+    if stations:
+        # RoboDK item lookups and collision queries depend on a global active station.
+        # Drain in-flight requests before opening a file, and reject overlapping commands.
+        changing = False
+        requests = 0
+        drained = asyncio.Event()
+        drained.set()
+
+        @app.middleware("http")
+        async def station_access(request: Request, call_next):
+            nonlocal changing, requests
+            if changing:
+                if request.url.path == "/health" and request.method == "GET":
+                    return JSONResponse({**health(), "scene_changing": True})
+                return JSONResponse({"error": {"message": "station change in progress"}}, status_code=409)
+            if request.method == "POST" and request.url.path.startswith("/simulation/scenes/"):
+                if ex.task_active:
+                    return JSONResponse({"error": {"message": "a robot task is running"}}, status_code=409)
+                changing = True
+                try:
+                    await drained.wait()
+                    return await call_next(request)
+                finally:
+                    changing = False
+            requests += 1
+            drained.clear()
+            try:
+                return await call_next(request)
+            finally:
+                requests -= 1
+                if not requests:
+                    drained.set()
+
+    @app.get("/simulation/scenes")
+    def station_list():
+        if not stations:
+            raise HTTPException(409, "scene selection requires RoboDK simulation")
+        return {**stations.listing(), "scene_config": ex.scene.cfg.model_dump(mode="json")}
+
+    @app.post("/simulation/scenes/{action}")
+    def station_change(action: Literal["inspect", "connect", "reset"], choice: StationChoice, request: Request):
+        nonlocal ex
+        if not stations or not request.client or request.client.host not in ("127.0.0.1", "::1"):
+            raise HTTPException(403, "scene changes require the local RoboDK simulation")
+        try:
+            result = stations.change(action, choice.scene, choice.robot, choice.revision)
+        except RobotControlError:
+            raise
+        except Exception as e:
+            raise HTTPException(409, f"Could not load station: {e}") from e
+        finally:
+            ex = stations.current
+        if action != "inspect":
+            result["scene_config"] = ex.scene.cfg.model_dump(mode="json")
+        return result
 
     if auth:
         user, password = auth
@@ -67,6 +133,7 @@ def create_app(ex: TaskExecutor, *, auth: tuple[str, str] | None = None) -> Fast
         return {"process": "ok", "backend": ex.c.backend_name, "executor_state": ex.state.value,
                 "model": ex.robot_cfg.model, "dof": ex.robot_cfg.dof,
                 "simulation": ex.c.backend_name in ("mock", "robodk_sim", "ursim_sync"),
+                "scene_revision": stations.revision if stations else None,
                 "note": "health is not a claim of physical motion readiness"}
 
     @app.get("/", response_class=HTMLResponse)

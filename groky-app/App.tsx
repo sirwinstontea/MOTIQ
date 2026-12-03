@@ -108,10 +108,10 @@ function Main() {
   );
   const cam = useCamera(voice, onSkill);
   const skills = useSkills();
-  saveVoiceRef.current = skills.saveVoice;
   useEffect(() => {
+    saveVoiceRef.current = skills.saveVoice;
     saveRef.current = skills.save;
-  }, [skills.save]);
+  }, [skills.save, skills.saveVoice]);
   useAlerts(voice.lines);
 
   // let Grok run skills by voice, and tell it when the list changes
@@ -193,7 +193,7 @@ function Main() {
               <Talk voice={voice} level={level} wide={wide} mobile={mobile} camera={camera} stopButton={stopButton} />
             )}
             {tab === 'cameras' && <Cameras voice={voice} wide={wide} camera={camera} />}
-            {tab === 'robots' && <Robots lines={voice.lines} />}
+            {tab === 'robots' && <Robots lines={voice.lines} endVoice={voice.end} />}
             {tab === 'skills' && <Skills skills={skills} />}
             {tab === 'history' && (
               <History

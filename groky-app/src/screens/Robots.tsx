@@ -8,18 +8,22 @@ import { Button, IconButton, IconChip, Pill, Slider } from '../components/ui';
 import { Colors, fonts, radius, type, useStyles, useTheme } from '../theme';
 import { ago } from '../lib/time';
 import { ARM_ID_RE, CatalogArm, NewArm, robotCatalog, robotCatalogReady, suggestArmId } from '../lib/robotCatalog';
+import { inspectStation, replaceStation, SceneList, stationList, StationRobot } from '../devices/bridge';
 
 type ToolLine = Extract<Line, { kind: 'tool' }>;
 
-export default function Robots({ lines }: { lines: Line[] }) {
+export default function Robots({ lines, endVoice }: { lines: Line[]; endVoice: () => void }) {
   const s = useStyles(makeStyles);
   const { width } = useWindowDimensions();
   const twoCols = width >= 1000;
+  const { status } = useDevices();
+  const controller = status.arm.info?.controller as { backend?: string } | undefined;
 
   return (
     <ScrollView contentContainerStyle={[s.page, width < 641 && { paddingHorizontal: 16 }]}>
       <Text style={s.title}>Robots</Text>
       <Text style={s.sub}>Live status, refreshed every few seconds.</Text>
+      {controller?.backend === 'robodk_sim' && <SceneSelector endVoice={endVoice} />}
       <View style={[s.grid, twoCols && { flexDirection: 'row' }]}>
         {(Object.keys(devices) as DeviceId[]).map((id) => (
           <Card key={id} id={id} lines={lines} />
@@ -27,6 +31,109 @@ export default function Robots({ lines }: { lines: Line[] }) {
       </View>
       <ArmCatalog />
     </ScrollView>
+  );
+}
+
+function SceneSelector({ endVoice }: { endVoice: () => void }) {
+  const s = useStyles(makeStyles);
+  const { c } = useTheme();
+  const [list, setList] = useState<SceneList | null>(null);
+  const [selected, setSelected] = useState('');
+  const [robots, setRobots] = useState<StationRobot[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState<{ action: 'connect' | 'reset'; scene: string; robot: string } | null>(null);
+
+  async function refresh() {
+    setBusy(true);
+    setError('');
+    setSelected('');
+    setRobots([]);
+    setPending(null);
+    setMessage('');
+    try { setList(await stationList()); }
+    catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => {
+    let active = true;
+    stationList()
+      .then(result => { if (active) setList(result); })
+      .catch(e => { if (active) setError(String(e)); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function inspect(scene: string) {
+    if (!list) return;
+    setBusy(true);
+    setSelected(scene);
+    setRobots([]);
+    setError('');
+    setMessage('');
+    setPending(null);
+    try {
+      const result = await inspectStation(scene, list.revision);
+      setRobots(result.robots);
+      if (!result.robots.length) setMessage('This station contains no robot arms.');
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function confirm() {
+    if (!list || !pending) return;
+    setBusy(true);
+    setError('');
+    try {
+      endVoice();
+      const result = await replaceStation(pending.action, pending.scene, pending.robot, list.revision);
+      setList(result);
+      setSelected('');
+      setRobots([]);
+      setMessage(pending.action === 'reset' ? 'Saved scene restored.' : `Connected to ${result.robot}. Open Talk to give a command.`);
+    } catch (e) {
+      setError(String(e));
+      try { setList(await stationList()); } catch { setList(null); }
+      setSelected('');
+      setRobots([]);
+    } finally { setPending(null); setBusy(false); }
+  }
+
+  return (
+    <View style={[s.card, { marginBottom: 16 }]}>
+      <View style={[s.kv, { flexWrap: 'wrap' }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.name}>RoboDK scene</Text>
+          {list && <Text style={s.k}>{list.scenes.find(row => row.id === list.active)?.name ?? 'Current station'} · {list.robot}</Text>}
+        </View>
+        <Button label="Refresh" size="sm" disabled={busy} onPress={refresh} />
+        {list?.active && <Button label="Reset scene" size="sm" disabled={busy}
+          onPress={() => setPending({ action: 'reset', scene: list.active!, robot: list.robot })} />}
+      </View>
+      {list?.scenes.length === 0 && <Text style={s.k}>Add a .rdk file to robot_controller/stations, then refresh.</Text>}
+      <View style={[s.formRow, { flexWrap: 'wrap' }]}>
+        {list?.scenes.map(row => <Button key={row.id} label={row.name} size="sm" disabled={busy}
+          variant={selected === row.id ? 'primary' : 'secondary'} onPress={() => inspect(row.id)} />)}
+      </View>
+      {robots.map(robot => <View key={robot.name} style={s.kv}>
+        <View style={{ flex: 1 }}><Text style={s.v}>{robot.name}</Text>
+          {!!robot.reason && <Text style={s.k}>{robot.reason}</Text>}</View>
+        <Button label="Connect" size="sm" disabled={busy || !!robot.reason}
+          onPress={() => setPending({ action: 'connect', scene: selected, robot: robot.name })} />
+      </View>)}
+      {pending && <View style={{ gap: 8 }}>
+        <Text style={s.v}>Load the saved {list?.scenes.find(row => row.id === pending.scene)?.name} scene and connect to {pending.robot}? This discards unsaved changes in the current simulation.</Text>
+        <View style={s.formRow}>
+          <Button label={pending.action === 'reset' ? 'Confirm reset' : 'Switch scene'} variant="primary"
+            disabled={busy} onPress={confirm} />
+          <Button label="Cancel" disabled={busy} onPress={() => setPending(null)} />
+        </View>
+      </View>}
+      {busy && <Text style={s.k}>Loading station…</Text>}
+      {!!message && <Text style={s.k}>{message}</Text>}
+      {!!error && <Text style={[s.k, { color: c.bad }]}>{error}</Text>}
+    </View>
   );
 }
 
@@ -45,13 +152,12 @@ function ArmCatalog() {
   const [f, setF] = useState(EMPTY_FORM);
   const [idTouched, setIdTouched] = useState(false);
 
-  const load = async () => {
-    const r = await robotCatalog.list();
+  const load = () => robotCatalog.list().then(r => {
     if (r.ok) {
       setArms(r.robots);
       setError(null);
     } else setError(r.message);
-  };
+  });
 
   useEffect(() => {
     if (robotCatalogReady()) load();
@@ -116,7 +222,7 @@ function ArmCatalog() {
       setMsg({
         text: blocked
           ? `${a.id} selected but BLOCKED: ${r.report.blockers.map((b) => b.message).join('; ')}`
-          : `${a.id} selected. Restart the stack (run_all.sh) to use it.`,
+          : `${a.id} selected for the next stack startup.`,
         bad: blocked,
       });
     } else setMsg({ text: r.message, bad: true });
@@ -138,7 +244,7 @@ function ArmCatalog() {
         />
       </View>
       <Text style={s.speedHint}>
-        One active arm per controller. Changes rewrite the config files (simulation only) and apply after a restart.
+        Choose the simulation arm to load when the stack starts.
       </Text>
 
       {error && <Text style={[s.speedHint, { color: c.bad }]}>{error}</Text>}
@@ -201,7 +307,7 @@ function ArmCatalog() {
           <View style={s.armRight}>
             <Pill label={a.status} tone={a.status === 'Ready' ? 'ok' : 'accent'} style={{ height: 22 }} />
             {a.active ? (
-              <Pill label="active" tone="ok" dot style={{ height: 22 }} />
+              <Pill label="startup" tone="ok" dot style={{ height: 22 }} />
             ) : (
               <Button label="Select" size="sm" disabled={!!busy} loading={busy === a.id} onPress={() => select(a)} />
             )}

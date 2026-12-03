@@ -169,7 +169,7 @@ const armTools: Tool[] = [
   },
   {
     name: 'scan',
-    description: 'Look over the whole table with the arm camera and report which of the four known objects are there.',
+    description: 'Use the configured scan poses to report which registered objects the arm camera sees.',
     parameters: params({}),
   },
   {

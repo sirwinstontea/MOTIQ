@@ -275,6 +275,10 @@ class TaskExecutor:
         self._cancel.set()
         self.c.stop()
 
+    @property
+    def task_active(self) -> bool:
+        return self._active is not None
+
     def robot_state(self) -> dict:
         st = self.c.get_state()
         d = st.model_dump(mode="json")

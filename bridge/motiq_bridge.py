@@ -785,6 +785,15 @@ class Bridge:
         import threading
         self.search_cancel = threading.Event()   # set by stop: ends an arm-camera search between poses
         self.seen: dict[str, dict] = {}          # last confident sighting per object id (arm camera search)
+        self.scene_revision = None
+        if controller_robodk and controller_health.get("scene_revision"):
+            self.update_station_config(self._get("/simulation/scenes"))
+
+    def update_station_config(self, data: dict):
+        if self.scene_revision != data["revision"]:
+            self.seen.clear()
+        self.scene = data["scene_config"]
+        self.scene_revision = data["revision"]
 
     # the arm the current request drives: the default one, or the physical arm while a real-target tool runs
     @property
@@ -1720,6 +1729,14 @@ class Bridge:
             out["ursim"] = {"auto_start": True, "container": self.ursim.container, "ui": URSIM_UI}
         try:
             h = self._get("/health")
+            if h.get("scene_changing"):
+                return {**out, "model": h.get("model"), "dof": h.get("dof"), "simulation": True,
+                        "controller": {"backend": "robodk_sim", "mode": "simulation", "state": "Changing scene", "busy": True}}
+            expected = getattr(self, "scene_revision", None)
+            if h.get("scene_revision") and h["scene_revision"] != expected:
+                listing = self._get("/simulation/scenes")
+                if self.scene_revision == expected:
+                    self.update_station_config(listing)
             # model/dof/simulation come from the controller (robot-chooser selection), not a hard-coded UR5e label
             out["model"] = f"{h.get('model', 'unknown')} (robot_controller)"
             out["dof"] = h.get("dof")
@@ -1853,7 +1870,29 @@ class RobotChooserProxy:
 def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None,
                chooser: Optional[RobotChooserProxy] = None) -> FastAPI:
     app = FastAPI(title="MOTIQ arm bridge")
-    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+    scene_changing = False
+    active_tools = 0
+
+    @app.middleware("http")
+    async def station_access(request: Request, call_next):
+        nonlocal scene_changing, active_tools
+        path = request.url.path
+        change = request.method == "POST" and path.startswith("/simulation/scenes/")
+        tool = ((path.startswith("/tools/") and path != "/tools/stop") or
+                (request.method == "GET" and path == "/simulation/scenes"))
+        if (change and (active_tools or scene_changing)) or (tool and scene_changing):
+            return JSONResponse({"ok": False, "error": "Wait for the current operation to finish."}, status_code=409)
+        if change:
+            scene_changing = True
+        if tool:
+            active_tools += 1
+        try:
+            return await call_next(request)
+        finally:
+            if change:
+                scene_changing = False
+            if tool:
+                active_tools -= 1
 
     @app.middleware("http")
     async def auth(request: Request, call_next):
@@ -1907,6 +1946,34 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
             return JSONResponse(body, status_code=code)
         except httpx.HTTPError:
             return JSONResponse({"ok": False, "error": "controller unreachable"}, status_code=502)
+
+    def station_request(method, path, body=None):
+        if bridge.controller_backend != "robodk_sim":
+            return JSONResponse({"ok": False, "error": "RoboDK simulation required"}, status_code=409)
+        try:
+            res = bridge.http.request(method, f"{bridge.controller}/simulation/scenes{path}", json=body, timeout=60)
+            data = res.json()
+        except (httpx.HTTPError, ValueError):
+            return JSONResponse({"ok": False, "error": "Could not reach the simulation controller"}, status_code=502)
+        if res.is_success and "scene_config" in data:
+            bridge.update_station_config(data)
+            data.pop("scene_config")
+        return JSONResponse(data, status_code=res.status_code)
+
+    @app.get("/simulation/scenes")
+    def station_list():
+        return station_request("GET", "")
+
+    @app.post("/simulation/scenes/{action}")
+    async def station_change(action: str, request: Request):
+        if action not in ("inspect", "connect", "reset"):
+            return JSONResponse({"ok": False, "error": "Unknown scene action"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"ok": False, "error": "Invalid scene selection"}, status_code=400)
+        from starlette.concurrency import run_in_threadpool
+        return await run_in_threadpool(station_request, "POST", "/" + action, body)
 
     @app.post("/speed")
     async def set_speed(request: Request):
@@ -1985,6 +2052,7 @@ def create_app(bridge: Bridge, key: str, twin: Optional[DigitalTwinProxy] = None
         log.info("robots %s %s -> %s", action, body.get("robot_id") or body.get("id"), code)
         return JSONResponse(res, status_code=code)
 
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
     return app
 
 

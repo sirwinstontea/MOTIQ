@@ -202,8 +202,6 @@ class RoboDKSimController(RobotController):
         robot = robots[0]
         if robot.Type() != rl.ITEM_TYPE_ROBOT:
             raise RobotControlError(ErrorCode.CONFIG_ERROR, f"item '{name}' is not a robot")
-        self.robot = robot
-
         tool = self.RDK.Item(self.robot_cfg.tool_frame, rl.ITEM_TYPE_TOOL)
         if not tool.Valid() or tool.Parent() != robot:
             raise RobotControlError(ErrorCode.CONFIG_ERROR,
@@ -212,7 +210,11 @@ class RoboDKSimController(RobotController):
         if not base.Valid() or robot.Parent() != base:
             raise RobotControlError(ErrorCode.CONFIG_ERROR,
                                     f"base frame '{self.robot_cfg.base_frame}' is not the parent of '{name}'")
-        self.tool, self.base = tool, base
+        self._bind_robot(robot, tool, base)
+
+    def _bind_robot(self, robot, tool, base):
+        self.robot, self.tool, self.base = robot, tool, base
+        self.station = self.RDK.ActiveStation()
         robot.setPoseTool(tool)
         robot.setPoseFrame(base)
 
@@ -255,8 +257,22 @@ class RoboDKSimController(RobotController):
                           sampled_monotonic=time.monotonic(), feedback_source=FeedbackSource.SIMULATED)
 
     def _has_collision_geometry(self) -> bool:
-        objs = [o for o in self.RDK.ItemList(self.rl.ITEM_TYPE_OBJECT) if o.Visible()]
-        return len(objs) > 0
+        objects = self.RDK.ItemList(self.rl.ITEM_TYPE_OBJECT)
+        if objects or self.scene.station_geometry or self.scene.objects:
+            return any(o.Visible() for o in objects)
+        # A station containing only arms can still check their links against each other.
+        links = range(self.robot_cfg.dof + 1)
+        required = {(i, self.robot.item, j) for j in links for i in range(j - 1)}
+        for arm in self.RDK.ItemList(self.rl.ITEM_TYPE_ROBOT):
+            if arm != self.robot:
+                required.update((i, arm.item, j) for i in links for j in range(len(arm.Joints().list()) + 1))
+        active = set()
+        for a, b, i, j in self.RDK.CollisionActivePairList():
+            if a == self.robot:
+                active.add((i, b.item, j))
+            if b == self.robot:
+                active.add((j, a.item, i))
+        return bool(required) and required <= active
 
     @timed("backend_readiness")
     def check_ready(self):
@@ -265,6 +281,8 @@ class RoboDKSimController(RobotController):
         rl = self.rl
         problems = []
         try:
+            if getattr(self, "station", None) is not None and self.RDK.ActiveStation() != self.station:
+                problems.append("the connected robot's station is no longer active")
             if self.RDK.RunMode() != rl.RUNMODE_SIMULATE:
                 problems.append("RoboDK run mode is not RUNMODE_SIMULATE")
             state, msg = self.robot.ConnectedState()
@@ -583,7 +601,8 @@ class RoboDKSimController(RobotController):
 
     def scene_observation(self):
         self._require()
-        self._validated_table()
+        if self.scene.objects:
+            self._validated_table()
         objects = {}
         for oid, obj in self.scene.objects.items():
             if obj.station_item:

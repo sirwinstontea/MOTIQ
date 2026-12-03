@@ -27,11 +27,17 @@ The [`Dockerfile`](Dockerfile) and [`start.sh`](start.sh) run Metro in a contain
 |---|---|
 | **Talk** | The orb, live transcript, camera and activity timeline. Open the transcript to type: it works without the mic. |
 | **Cameras** | Camera view, **Show Motion**, activity timeline |
-| **Robots** | Status, battery, latency, success rate, recent actions, arm speed, stop |
+| **Robots** | Device status, arm speed, stop, and RoboDK scene selection |
 | **Skills** | Create, generate, import, edit, preview, approve and run skills |
 | **History** | Everything you've asked, searchable, with pins and tap to run again |
 
 **Settings** holds the theme and **Hardware**, which calls `robot-chooser` to pick the arm and sim backend (`EXPO_PUBLIC_CHOOSER_URL`, or a URL saved on the device).
+
+### Change the RoboDK simulation
+
+In **Robots → RoboDK scene**, choose a saved station to see its robots. Choose **Connect** beside a robot with a MOTIQ profile and confirm **Switch scene**. To restore the saved poses and objects for the connected robot, choose **Reset scene → Confirm reset**. Both actions discard unsaved changes in the current simulation. Open **Talk** to start a new voice session with the selected arm.
+
+The selector lists `.rdk` files in `robot_controller/stations/` and the repository root. Use **Refresh** after adding a file. Changes apply to the current session. **Arm catalog** controls the next startup selection.
 
 ## How the voice agent works
 

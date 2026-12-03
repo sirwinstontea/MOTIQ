@@ -68,6 +68,32 @@ export async function resetArmSimulation(): Promise<ToolResult> {
   return url ? post(`${url}/simulation/reset`, {}, 10000) : { ok: false, error: 'No arm bridge configured' };
 }
 
+export type SceneList = {
+  revision: string;
+  active: string | null;
+  robot: string;
+  scenes: { id: string; name: string }[];
+};
+export type StationRobot = { name: string; reason: string | null };
+
+async function stationRequest<T>(action = '', body?: object): Promise<T> {
+  const res = await request(`${devices.arm.url}/simulation/scenes${action}`, {
+    method: body ? 'POST' : 'GET',
+    body: body && JSON.stringify(body),
+  }, 65000);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message ?? data.error ?? data.detail ?? `HTTP ${res.status}`);
+  return data;
+}
+
+export const stationList = () => stationRequest<SceneList>();
+export const inspectStation = (scene: string, revision: string) =>
+  stationRequest<{ robots: StationRobot[] }>('/inspect', { scene, revision });
+export const replaceStation = (action: 'connect' | 'reset', scene: string, robot: string, revision: string) => {
+  armGeneration++;
+  return stationRequest<SceneList>(`/${action}`, { scene, robot, revision });
+};
+
 // opts.armReal: the user approved this voice plan on the REAL arm while the bridge runs SIM=1, so the arm calls
 // carry X-Arm-Target: real. Without it, a SIM=1 bridge runs them on URSim + RoboDK.
 export async function runTool(
@@ -102,9 +128,12 @@ export function armSend() {
 // Grok often sends several arm calls in one turn ("5 cm up, then down") and the session runs them together.
 // The arm can only do one thing at a time, so queue them in the order Grok asked. Stop bypasses the queue.
 let armQueue: Promise<unknown> = Promise.resolve();
+let armGeneration = 0;
 function queuedArm(name: string, args: Record<string, unknown>, url: string, real: boolean): Promise<ToolResult> {
   // the queue runs one arm call at a time, so the real-arm header is switched on only for this call
+  const generation = armGeneration;
   const next = armQueue.then(async () => {
+    if (generation !== armGeneration) return { ok: false, error: 'Scene selection changed' };
     if (!real) return runArmTool(name, args, url);
     setArmTargetReal(true);
     try {
