@@ -50,6 +50,43 @@ async function request(url: string, init: RequestInit = {}, timeout = 15000, for
   }
 }
 
+export const hasLocalVoiceBridge = !!env.bridgeKey &&
+  /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(env.armUrl);
+
+async function voiceBridgeResponse<T>(response: Response): Promise<T> {
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = data?.detail ?? data?.error;
+    throw new Error(response.status === 404 ? 'Restart MOTIQ to enable local voice settings.'
+      : typeof message === 'string' ? message : `Local voice request failed (HTTP ${response.status}).`);
+  }
+  return data;
+}
+
+export async function updateVoiceKey(method: 'GET' | 'PUT' | 'DELETE', key?: string) {
+  if (!hasLocalVoiceBridge) throw new Error('Open MOTIQ on the PC running the local Bridge.');
+  const response = await request(`${env.armUrl}/voice/key`, {
+    method,
+    body: key === undefined ? undefined : JSON.stringify({ key }),
+  }, 20000).catch(() => { throw new Error('Could not reach the local MOTIQ Bridge.'); });
+  return voiceBridgeResponse<{ configured: boolean }>(response);
+}
+
+export async function savedVoiceToken(): Promise<string | null> {
+  if (!hasLocalVoiceBridge) return null;
+  let response: Response;
+  try {
+    response = await request(`${env.armUrl}/voice/session`, { method: 'POST' }, 20000);
+  } catch {
+    if (env.tokenUrl || env.xaiKey) return null;
+    throw new Error('Could not reach the local MOTIQ Bridge for Grok Voice.');
+  }
+  if (response.status === 404) return null;
+  const data = await voiceBridgeResponse<{ value: string }>(response);
+  if (typeof data?.value !== 'string' || !data.value) throw new Error('MOTIQ did not receive a voice token.');
+  return data.value;
+}
+
 async function post(url: string, body: unknown, timeout?: number, forceSim = false): Promise<ToolResult> {
   try {
     const res = await request(url, { method: 'POST', body: JSON.stringify(body) }, timeout, forceSim);

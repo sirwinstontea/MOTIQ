@@ -1,5 +1,5 @@
 param(
-    [string]$TokenUrl = 'http://127.0.0.1:8788/session',
+    [string]$TokenUrl = '',
     [string]$SimVisionUrl = '',
     [string]$RoboDKPath = 'C:\RoboDK\bin\RoboDK.exe',
     [switch]$PrepareSimulationScene,
@@ -119,11 +119,7 @@ function Start-ServiceProcess([string]$Name, [string]$Exe, [string]$Arguments, [
 }
 
 if ($CheckOnly) {
-    # Agent tools may have an isolated TEMP. Check the normal Windows TEMP too; never read this file.
-    $tokenPaths = @((Join-Path $env:TEMP 'motiq-token-server.cjs'),
-                    (Join-Path $env:LOCALAPPDATA 'Temp\motiq-token-server.cjs')) | Select-Object -Unique
-    foreach ($path in $tokenPaths) { Write-Host ("Token server file: {0} | exists={1}" -f $path, (Test-Path -LiteralPath $path -PathType Leaf)) }
-    Test-VoiceServer | Out-Null
+    if ($TokenUrl) { Test-VoiceServer | Out-Null }
     foreach ($endpoint in @('http://127.0.0.1:8771/api/state', 'http://127.0.0.1:8765/health',
                             'http://127.0.0.1:8080/health', 'http://localhost:8081/status')) {
         $reply = Read-Health $endpoint
@@ -141,7 +137,7 @@ foreach ($port in $stackPorts) {
 }
 
 New-Item -ItemType Directory -Path $logRoot | Out-Null
-Test-VoiceServer | Out-Null
+if ($TokenUrl) { Test-VoiceServer | Out-Null }
 # A fresh ephemeral key matches this Bridge and Expo process, overriding stale local settings without writing .env.
 $savedEnv = @{}
 $overrides = @{
@@ -153,7 +149,8 @@ $overrides = @{
     'EXPO_PUBLIC_CHOOSER_URL' = 'http://127.0.0.1:8771'
 }
 $overrides['EXPO_PUBLIC_BRIDGE_KEY'] = $overrides['BRIDGE_KEY']
-if ($TokenUrl) { $overrides['EXPO_PUBLIC_TOKEN_URL'] = $TokenUrl }
+# Windows PowerShell removes empty environment variables. Expo trims this value after loading it.
+$overrides['EXPO_PUBLIC_TOKEN_URL'] = if ($TokenUrl) { $TokenUrl } else { ' ' }
 try {
     foreach ($name in $overrides.Keys) {
         $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -194,7 +191,8 @@ try {
     Wait-Service 'Expo web' 'http://localhost:8081/status' $expo | Out-Null
     Write-Host "Open http://localhost:8081 in your browser. Logs: $logRoot"
     Write-Host 'Manage the simulator from Robots > RoboDK scene.'
-    Write-Host "Voice endpoint: $TokenUrl (existing server, started in a separate terminal)"
+    Write-Host 'Grok Voice: save your xAI API key in Settings > Connections.'
+    if ($TokenUrl) { Write-Host "Fallback voice token server: $TokenUrl" }
     Write-Host 'Keep this terminal open. Ctrl+C stops only the services started here (not RoboDK).'
     while ($true) {
         foreach ($p in $children) { if ($p.HasExited) { throw "A MOTIQ service exited. Logs: $logRoot" } }

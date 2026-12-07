@@ -22,7 +22,7 @@ import {
   type ChooserState,
 } from '../lib/chooser';
 import { setFullAccess, useFullAccess } from '../lib/fullAccess';
-import { devices } from '../devices';
+import { devices, hasLocalVoiceBridge, updateVoiceKey } from '../devices';
 import { Colors, Mode, radius, shadowFloat, type, useStyles, useTheme } from '../theme';
 import { Button, IconButton, Segmented } from './ui';
 
@@ -145,7 +145,9 @@ export default function Settings({ open, onClose }: Props) {
 
             <Text style={s.overline}>Connections</Text>
             <Row label="Grok voice" value={`${env.voiceModel} · ${env.voice}`} />
-            <Row label="Auth" value={auth} color={auth === 'not set' ? c.warn : undefined} />
+            {open && hasLocalVoiceBridge ? <VoiceKeySettings fallback={auth} /> : (
+              <Row label="Auth" value={auth} color={auth === 'not set' ? c.warn : undefined} />
+            )}
             {Object.values(devices).map((d, i, all) => (
               <Row key={d.label} label={d.label} value={d.url || 'simulated'} last={i === all.length - 1} />
             ))}
@@ -254,6 +256,74 @@ export default function Settings({ open, onClose }: Props) {
   );
 }
 
+function VoiceKeySettings({ fallback }: { fallback: string }) {
+  const { c } = useTheme();
+  const s = useStyles(makeStyles);
+  const [key, setKey] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [action, setAction] = useState<'GET' | 'PUT' | 'DELETE' | null>('GET');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    updateVoiceKey('GET').then(({ configured }) => {
+      if (active) setSaved(configured);
+    }).catch((failure: unknown) => {
+      if (active) setError(failure instanceof Error ? failure.message : 'Could not load voice settings.');
+    }).finally(() => {
+      if (active) setAction(null);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const changeKey = async (method: 'PUT' | 'DELETE') => {
+    setAction(method);
+    setError('');
+    setMessage('');
+    try {
+      const { configured } = await updateVoiceKey(method, method === 'PUT' ? key.trim() : undefined);
+      setSaved(configured);
+      setKey('');
+      setMessage(configured ? 'Start a new Talk session to use this key.' : 'Saved key deleted.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not update the xAI API key.');
+    } finally {
+      setAction(null);
+    }
+  };
+
+  return (
+    <View style={s.voiceConnection}>
+      <Row label="Auth" value={action === 'GET' ? 'checking…' : saved ? 'Key saved on this PC' : fallback} />
+      <Text style={s.fieldLabel}>xAI API key</Text>
+      <TextInput
+        accessibilityLabel="xAI API key"
+        value={key}
+        onChangeText={setKey}
+        placeholder={saved ? 'Enter a new key to replace the saved key' : 'Paste your xAI API key'}
+        placeholderTextColor={c.faint}
+        secureTextEntry
+        autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        maxLength={512}
+        editable={action === null}
+        style={s.input}
+      />
+      <View style={s.rowActions}>
+        <Button label="Save key" size="sm" onPress={() => changeKey('PUT')}
+          disabled={action !== null || !key.trim()} loading={action === 'PUT'} />
+        <Button label="Delete saved key" size="sm" variant="ghost" onPress={() => changeKey('DELETE')}
+          disabled={action !== null || !saved} loading={action === 'DELETE'} />
+      </View>
+      {message && <Text accessibilityLiveRegion="polite" style={[s.hint, { color: c.ok }]}>{message}</Text>}
+      {error && <Text accessibilityLiveRegion="polite" style={[s.hint, { color: c.bad }]}>{error}</Text>}
+    </View>
+  );
+}
+
 function Row({ label, value, color, last }: { label: string; value: string; color?: string; last?: boolean }) {
   const s = useStyles(makeStyles);
   return (
@@ -298,6 +368,7 @@ const makeStyles = (c: Colors) =>
     overline: { ...type.overline, color: c.faint, marginTop: 20, marginBottom: 8 },
     sectionHint: { ...type.caption, color: c.faint, marginBottom: 10 },
     fieldLabel: { ...type.label, fontSize: 12, color: c.dim, marginBottom: 6 },
+    voiceConnection: { gap: 6, marginBottom: 8 },
     input: {
       ...type.body,
       fontSize: 13,

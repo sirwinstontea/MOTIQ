@@ -1,6 +1,6 @@
 // Expo inlines EXPO_PUBLIC_* at build time, so these must be read with literal keys.
 const env = {
-  tokenUrl: process.env.EXPO_PUBLIC_TOKEN_URL ?? '',
+  tokenUrl: (process.env.EXPO_PUBLIC_TOKEN_URL ?? '').trim(),
   xaiKey: process.env.EXPO_PUBLIC_XAI_API_KEY ?? '',
   voiceModel: process.env.EXPO_PUBLIC_GROK_VOICE_MODEL || 'grok-voice-latest',
   voice: process.env.EXPO_PUBLIC_GROK_VOICE || 'eve',

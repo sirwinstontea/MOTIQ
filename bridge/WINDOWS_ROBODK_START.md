@@ -1,61 +1,12 @@
 # Inicio local de MOTIQ en Windows
 
-Usa dos terminales: una exclusiva para xAI y el servidor de tokens existente; otra para RoboDK, Controller,
-Bridge, robot-chooser y Expo. No se conecta hardware ni se ejecutan movimientos durante el arranque.
+Usa una terminal de PowerShell para iniciar Controller, Bridge, robot-chooser y Expo. El Bridge emite los
+tokens de Grok Voice con la clave configurada en Settings. El arranque mantiene el control en simulación.
 
-## 1. Terminal de Grok Voice
-
-En PowerShell normal, sin transcripción de sesión, comprueba el archivo existente:
-
-```powershell
-node --version
-Test-Path -LiteralPath "$env:TEMP\motiq-token-server.cjs"
-```
-
-Se comprobó Node v26.13.1 y la existencia del archivo en
-`C:\Users\josea\AppData\Local\Temp\motiq-token-server.cjs`. Las herramientas pueden usar un TEMP aislado;
-si devuelve `False`, comprueba también:
-
-```powershell
-Test-Path -LiteralPath "$env:LOCALAPPDATA\Temp\motiq-token-server.cjs"
-```
-
-Si ambos devuelven `False`, recupera el archivo existente de su ubicación original. No se crea otro servidor.
-Si ya está escuchando en 8788, no abras una segunda instancia.
-
-Introduce la clave manualmente, sin pegarla en el chat ni escribirla como literal en un comando:
-
-```powershell
-$secureKey = Read-Host "Introduce tu API Key de xAI" -AsSecureString
-try {
-    $env:XAI_API_KEY = [System.Net.NetworkCredential]::new("", $secureKey).Password
-} finally {
-    Remove-Variable secureKey -ErrorAction SilentlyContinue
-}
-try {
-    node "$env:TEMP\motiq-token-server.cjs"
-} finally {
-    Remove-Item Env:XAI_API_KEY -ErrorAction SilentlyContinue
-}
-```
-
-Si el archivo está únicamente en el TEMP normal, sustituye solo la línea `node` por:
-
-```powershell
-node "$env:LOCALAPPDATA\Temp\motiq-token-server.cjs"
-```
-
-Mantén esta terminal abierta. La clave solo se entrega al servidor Node mediante el entorno de esa terminal.
-No inicies MOTIQ desde ella: los otros procesos no deben heredar `XAI_API_KEY`. Ctrl+C detiene Node y el bloque
-`finally` elimina la variable de esa terminal. No guardes la clave en archivos, `.env`, logs ni Git.
-
-El servidor existente escucha en **http://127.0.0.1:8788/session**, acepta POST y solicita tokens temporales
-a xAI mediante `/v1/realtime/client_secrets`. Debe permitir CORS desde http://localhost:8081.
-
-## 2. Terminal de MOTIQ
+## 1. Iniciar MOTIQ
 
 Cierra las terminales antiguas de Controller/Bridge/Expo para liberar los puertos. RoboDK puede permanecer abierto.
-En una segunda terminal PowerShell:
+Abre PowerShell y ejecuta estos comandos:
 
 ```powershell
 cd C:\Users\josea\GROK_HACK\MOTIQ
@@ -68,40 +19,41 @@ pulsa **Connect** junto al robot que quieras controlar. **Close RoboDK → Confi
 de la ventana. Si RoboDK pregunta si quieres guardar, responde en su ventana. MOTIQ sigue abierto y puedes volver
 a iniciar RoboDK desde la app. Al abrirlo de nuevo se carga la estación configurada para el arranque.
 
-También puedes usar **Terminal → Run Task → MOTIQ: RoboDK local stack** en VS Code. No abras ese VS Code desde
-la terminal que contiene la clave.
-
-El launcher configura para Expo **http://127.0.0.1:8788/session**, solo en memoria. No lee ni modifica la API key,
-el archivo del servidor ni `.env`. Comprueba OPTIONS/CORS sin solicitar ni imprimir tokens; si falla, avisa y puede
-iniciar igualmente la simulación.
+También puedes usar **Terminal → Run Task → MOTIQ: RoboDK local stack** en VS Code.
 
 | Servicio | Puerto | Función |
 | --- | --- | --- |
-| Node existente, terminal 1 | 8788 | Tokens de Grok Voice |
 | robot-chooser | 8771 | Robot seleccionado y configuración READY |
 | RoboDK | 20500 | API de simulación |
 | Robot Controller | 8765 | Validación y ejecución en robodk_sim |
-| MOTIQ Bridge | 8080 | Herramientas autenticadas de la app |
+| MOTIQ Bridge | 8080 | Herramientas de la app y tokens de Grok Voice |
 | Expo web | 8081 | App local |
 
 El launcher conserva el robot seleccionado y exige `READY` con backend `robodk_sim`. Comprueba cada servicio
 antes del siguiente y configura una clave efímera compartida entre Bridge y Expo sin escribirla en archivos.
-Mantén abierta esta terminal. Ctrl+C cierra sus servicios; deja abiertos RoboDK y el servidor de tokens separado.
+Mantén abierta esta terminal. Ctrl+C cierra sus servicios y deja RoboDK abierto.
 Los logs de simulación van a una carpeta temporal `motiq-stack-*` indicada en la terminal.
 
 Si quedan servicios en segundo plano después de cerrar PowerShell, añade `-Restart` al comando de inicio.
 El lanzador comprueba que los procesos pertenecen a esta copia de MOTIQ y que el controlador no tiene una tarea activa.
 Puedes combinar `-Restart` con `-PrepareSimulationScene` para corregir contactos de reposo al conectar a la estación de demo.
 
+## 2. Configurar Grok Voice
+
+En **Settings → Connections**, introduce tu **xAI API key** y pulsa **Save key**. El Bridge valida la clave con
+xAI y la cifra para tu usuario de Windows en `bridge/.secrets/`, excluida de Git. La clave queda disponible al
+volver a abrir MOTIQ. Las nuevas sesiones de Talk reciben un token temporal. Para retirar la clave, pulsa
+**Delete saved key**.
+
+La gestión de la clave funciona desde el navegador del mismo PC. Un servidor de tokens externo sigue disponible
+como alternativa si inicias el launcher con `-TokenUrl`.
+
 ## 3. Comprobar sin mover robots
 
 1. Espera `[OK]` y abre **http://localhost:8081**, no una versión antigua desplegada en HTTPS.
 2. Recarga tras reiniciar Expo y permite el micrófono.
 3. En Robots, pulsa **Open RoboDK** si hace falta y confirma el modelo conectado.
-4. Activa el micrófono y di «Hola», sin pedir movimientos. Solo una conversación confirma la autenticación
-   completa; OPTIONS correcto no demuestra que xAI haya aceptado la clave.
-5. Si falla, revisa si el servidor de tokens está disponible o devuelve un error de autenticación. No publiques
-   respuestas de tokens, claves ni volcados de variables de entorno.
+4. Guarda la clave desde Settings y abre Talk. Escribe o di «Hola» para comprobar la respuesta.
 
 Diagnóstico sin iniciar servicios, pedir tokens ni mover robots:
 
@@ -109,8 +61,7 @@ Diagnóstico sin iniciar servicios, pedir tokens ni mover robots:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\bridge\start_robodk.ps1 -CheckOnly
 ```
 
-Puedes cambiar la dirección con `-TokenUrl http://127.0.0.1:8788/session`, sin modificar `.env`.
-El launcher es para navegador en el mismo PC; un móvil necesita URLs LAN y otra configuración.
+El launcher es para navegador en el mismo PC. Un móvil necesita URLs LAN y otra configuración.
 
 ## Rechazos del workspace y recuperación
 
