@@ -19,7 +19,7 @@ import {
 import type { Target } from '../lib/armApproval';
 import { fromBase64, toBase64 } from './pcm';
 import { Player } from './player';
-import { editSkillTool, FULL_ACCESS_NOTE, fullAccessTool, lookTool, PROMPT, proposePlanTool, skillTool } from './prompt';
+import { CONCISE_REPLY_INSTRUCTIONS, editSkillTool, FULL_ACCESS_NOTE, fullAccessTool, lookTool, PROMPT, proposePlanTool, skillTool } from './prompt';
 import { fullAccess, setFullAccess } from '../lib/fullAccess';
 import { getToken } from './token';
 import { inputTranscription } from './transcription';
@@ -57,6 +57,7 @@ export class VoiceSession {
   private cmd: VoiceCommand | null = null;
   private onCommand: ((cmd: VoiceCommand) => void) | null = null;
   private directSimulation = false;
+  private conciseReplies = false;
   private userRequest = false;
   private motionRevision = 0;
   private motionFailed = false;
@@ -87,10 +88,20 @@ export class VoiceSession {
     this.send({ type: 'session.update', session: { instructions: this.instructions() } });
   }
 
+  setConciseReplies(enabled: boolean) {
+    if (this.conciseReplies === enabled) return;
+    this.conciseReplies = enabled;
+    this.send({ type: 'session.update', session: { instructions: this.instructions() } });
+  }
+
   private instructions() {
-    return PROMPT + (this.directSimulation
-      ? '\nTalk: Direct simulation is ON. For a requested simulation task call propose_plan once for the full sequence. If it returns ready, briefly state the plan and run each step in order without waiting for yes. Keep asking only for missing task details. Call propose_plan with confirmation="explicit" for a saved skill or simulation fault reset.'
-      : '\nTalk: Direct simulation is OFF. Ask once for approval of the full task. After yes, execute its steps in order without asking again.');
+    const execution = this.directSimulation
+      ? 'Talk: Direct simulation is ON. For a requested simulation task call propose_plan once for the full sequence. If it returns ready, run each step in order without waiting for yes. Keep asking only for missing task details. Call propose_plan with confirmation="explicit" for a saved skill or simulation fault reset.'
+      : 'Talk: Direct simulation is OFF. Ask once for approval of the full task. After yes, execute its steps in order without asking again.';
+    const replies = this.conciseReplies
+      ? CONCISE_REPLY_INSTRUCTIONS
+      : 'When a plan is ready, briefly state what you will do and start immediately.';
+    return [PROMPT, execution, replies].join('\n');
   }
 
   private invalidateMotion() {

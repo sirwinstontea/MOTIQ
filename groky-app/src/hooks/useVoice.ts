@@ -33,6 +33,7 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
   const [muted, setMuted] = useState(false);
   const [mic, setMic] = useState(false); // mic streaming; false = typed chat only
   const [directSimulation, setDirectSimulation] = useState(false);
+  const [conciseReplies, setConciseReplies] = useState(false);
   const streaming = useRef(false);
 
   const mutedRef = useRef(muted);
@@ -169,6 +170,10 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
         session.setDirectSimulation(enabled);
         setDirectSimulation(enabled);
       },
+      setConciseReplies: (enabled: boolean) => {
+        session.setConciseReplies(enabled);
+        setConciseReplies(enabled);
+      },
       emergencyStop: () => session.emergencyStop(),
       clear: () => {
         setLines([]);
@@ -178,7 +183,7 @@ export function useVoice({ onLevel, onAsked, onCommand, onToolError }: Options =
     [session],
   );
 
-  return { status, lines, traces, muted, setMuted, mic, directSimulation, start, end, say, ...actions };
+  return { status, lines, traces, muted, setMuted, mic, directSimulation, conciseReplies, start, end, say, ...actions };
 }
 
 export type Voice = ReturnType<typeof useVoice>;
