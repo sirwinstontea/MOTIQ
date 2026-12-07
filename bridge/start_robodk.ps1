@@ -4,7 +4,8 @@ param(
     [string]$RoboDKPath = 'C:\RoboDK\bin\RoboDK.exe',
     [switch]$PrepareSimulationScene,
     [switch]$Restart,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [switch]$OpenBrowser
 )
 
 # Local desktop stack only. Never reads .env, opens a hardware driver, or submits motion.
@@ -16,6 +17,7 @@ $pythonExe = Join-Path $controllerRoot '.venv\Scripts\python.exe'
 $nodeExe = (Get-Command node.exe -ErrorAction Stop).Source
 $bridgeScript = Join-Path $PSScriptRoot 'motiq_bridge.py'
 $expoCli = Join-Path $appRoot 'node_modules\expo\bin\cli'
+$appUrl = 'http://localhost:8081'
 $stackPorts = @(8080, 8081, 8765, 8771)
 $children = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 $logRoot = Join-Path $env:TEMP ('motiq-stack-' + [guid]::NewGuid().ToString('N'))
@@ -188,8 +190,12 @@ try {
     } while ($true)
     Write-Host '[OK] Bridge authenticated; hardware disabled'
     $expo = Start-ServiceProcess 'expo' $nodeExe ('"' + $expoCli + '" start --web --localhost --port 8081 --clear') $appRoot
-    Wait-Service 'Expo web' 'http://localhost:8081/status' $expo | Out-Null
-    Write-Host "Open http://localhost:8081 in your browser. Logs: $logRoot"
+    Wait-Service 'Expo web' "$appUrl/status" $expo | Out-Null
+    Write-Host "MOTIQ is ready at $appUrl. Logs: $logRoot"
+    if ($OpenBrowser) {
+        try { Start-Process $appUrl -ErrorAction Stop }
+        catch { Write-Warning "Could not open the default browser. Open $appUrl manually." }
+    }
     Write-Host 'Manage the simulator from Robots > RoboDK scene.'
     Write-Host 'Grok Voice: save your xAI API key in Settings > Connections.'
     if ($TokenUrl) { Write-Host "Fallback voice token server: $TokenUrl" }

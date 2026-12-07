@@ -6,14 +6,15 @@ tokens de Grok Voice con la clave configurada en Settings. El arranque mantiene 
 ## 1. Iniciar MOTIQ
 
 Cierra las terminales antiguas de Controller/Bridge/Expo para liberar los puertos. RoboDK puede permanecer abierto.
-Abre PowerShell y ejecuta estos comandos:
+Abre PowerShell y ejecuta `open-motiq.cmd` desde la carpeta del proyecto.
 
 ```powershell
 cd C:\Users\josea\GROK_HACK\MOTIQ
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\bridge\start_robodk.ps1
+.\open-motiq.cmd
 ```
 
-En **http://localhost:8081**, abre **Robots → RoboDK scene**. Si RoboDK está cerrado, pulsa **Open RoboDK**.
+El lanzador abre **http://localhost:8081** cuando MOTIQ está listo. En la app, abre **Robots → RoboDK scene**.
+Si RoboDK está cerrado, pulsa **Open RoboDK**.
 Si ya está abierto y el controlador perdió la conexión, pulsa **Reconnect RoboDK**. Selecciona una estación y
 pulsa **Connect** junto al robot que quieras controlar. **Close RoboDK → Confirm close** solicita el cierre normal
 de la ventana. Si RoboDK pregunta si quieres guardar, responde en su ventana. MOTIQ sigue abierto y puedes volver
@@ -58,7 +59,7 @@ como alternativa si inicias el launcher con `-TokenUrl`.
 Diagnóstico sin iniciar servicios, pedir tokens ni mover robots:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\bridge\start_robodk.ps1 -CheckOnly
+.\open-motiq.cmd -CheckOnly
 ```
 
 El launcher es para navegador en el mismo PC. Un móvil necesita URLs LAN y otra configuración.
@@ -112,7 +113,7 @@ If an old station has disabled object/table pairs or objects exactly touching th
 terminal (not the token-server terminal), open RoboDK, and run from the repository root:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\bridge\start_robodk.ps1 -PrepareSimulationScene
+.\open-motiq.cmd -PrepareSimulationScene
 ```
 
 This explicit option performs station-only setup before the controller starts: restores required table protection
