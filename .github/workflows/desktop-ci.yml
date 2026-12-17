@@ -50,6 +50,7 @@ jobs:
           node scripts/test-xai-proxy.js
           node scripts/test-voice-key.js
           python3 scripts/test-stack-children.py
+          python3 scripts/test-stop-tree.py
           node -e "
             (async () => {
             require('module')._cache[require.resolve('electron')] = {

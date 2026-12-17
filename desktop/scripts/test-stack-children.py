@@ -153,6 +153,7 @@ parent = subprocess.Popen(
      "time.sleep(60)\n"],
     stdout=subprocess.PIPE,
     text=True,
+    start_new_session=sys.platform != "win32",   # like ss.spawn: the service leads its own process group
 )
 assert parent.stdout is not None
 grand = int(parent.stdout.readline().strip())

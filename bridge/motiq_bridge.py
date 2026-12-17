@@ -133,6 +133,23 @@ class Refused(Exception):
     """A request the bridge won't forward. Nothing was sent to the robot."""
 
 
+def arg_float(a: dict, key: str, default: float) -> float:
+    """Numeric tool argument: `default` only when the key is missing or None, so an explicit 0 stays 0.
+    Anything that isn't a finite number is refused with a clear message."""
+    v = a.get(key)
+    if v is None:
+        return float(default)
+    try:
+        if isinstance(v, bool):
+            raise TypeError
+        f = float(v)
+    except (TypeError, ValueError):
+        raise Refused(f"{key} must be a finite number")
+    if not math.isfinite(f):
+        raise Refused(f"{key} must be a finite number")
+    return f
+
+
 # ---------------------------------------------------------------------- physical UR arm (one fixed motion)
 # The ONLY thing the bridge does on real hardware: TCP straight down N mm (<= 50) and back up, then stop.
 # Uses ../../ur_manual/ur_jog.py (URScript on the robot's port 30002). No homing, no other motion.
@@ -1134,8 +1151,8 @@ class Bridge:
 
     def _contact_args(self, a: dict) -> tuple[float, float]:
         try:
-            down = float(a.get("max_down_mm") or TOUCH_MAX_DOWN_MM)
-            force = float(a.get("force_n") or TOUCH_FORCE_N)
+            down = arg_float(a, "max_down_mm", TOUCH_MAX_DOWN_MM)
+            force = arg_float(a, "force_n", TOUCH_FORCE_N)
         except (TypeError, ValueError):
             raise Refused("max_down_mm and force_n must be numbers")
         if not 10 <= down <= TOUCH_MAX_DOWN_CAP_MM:
@@ -1527,11 +1544,11 @@ class Bridge:
             if self.active_task:
                 raise Refused("a controller task is running; wait for it to finish")
             if self.physical.sim:
-                return self._sim_visit(a.get("object") or a.get("target"), float(a.get("hold_s") or 2.0),
+                return self._sim_visit(a.get("object") or a.get("target"), arg_float(a, "hold_s", 2.0),
                                        a.get("come_back", True) is not False)
             match, label = self._visit_matcher(a.get("object") or a.get("target"))
             return self.physical.visit(lambda after: self._locate(match, after), label,
-                                       hold_s=float(a.get("hold_s") or 2.0),
+                                       hold_s=arg_float(a, "hold_s", 2.0),
                                        come_back=a.get("come_back", True) is not False)
         if name == "save_pose":
             return self.save_pose(a.get("name"))
@@ -1544,7 +1561,7 @@ class Bridge:
                 d = name.removeprefix("move_")
                 return self.physical.step(d, a.get("distance_m"), self.directions[d])
             if name == "rotate_yaw":      # spin the gripper = wrist 3 (it turns about the tool flange Z)
-                return self.physical.joint(5, "gripper (wrist 3)", float(a.get("angle_deg") or 15))
+                return self.physical.joint(5, "gripper (wrist 3)", arg_float(a, "angle_deg", 15))
             j = str(a.get("joint") or "")
             if j not in UR_JOINTS:
                 raise Refused(f"unknown joint '{j}'. Joints: {', '.join(UR_JOINTS)}")
@@ -1552,7 +1569,7 @@ class Bridge:
             if a.get("target_deg") is not None:
                 delta = float(a["target_deg"]) - self.physical.joints_now_deg()[i]
             else:
-                delta = float(a.get("delta_deg") or 10)
+                delta = arg_float(a, "delta_deg", 10)
             return self.physical.joint(i, j.replace("_", " "), round(delta, 2))
         if name == "status":
             return {"ok": True, **self._get("/status")}
@@ -1603,7 +1620,7 @@ class Bridge:
     def _shake(self, a: dict) -> dict:
         patterns = self.scene.get("patterns") or {}
         pid = str(a.get("pattern") or next(iter(patterns), "gentle_shake"))
-        return {"pattern_id": pid, "cycles": max(1, min(10, int(a.get("cycles") or 2)))}
+        return {"pattern_id": pid, "cycles": max(1, min(10, int(arg_float(a, "cycles", 2))))}
 
     def health(self) -> dict:
         out: dict[str, Any] = {"ok": True, "bridge": "motiq", "model": "unknown (controller unreachable)",

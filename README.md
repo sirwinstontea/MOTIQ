@@ -130,7 +130,7 @@ flowchart TB
         bridge["bridge :8080<br/>tools to tasks, X-Bridge-Key"]
         vision["computer-vision :8000<br/>YOLO, tracking, calibration, Grok tools"]
         teach["teach server :8001<br/>video to action tokens, skill store"]
-        chooser["robot-chooser :8770<br/>catalog and cell YAML"]
+        chooser["robot-chooser :8771<br/>catalog and cell YAML"]
         controller["robot_controller 127.0.0.1:8765<br/>action contract, FSM, safety gate"]
     end
 
@@ -239,7 +239,7 @@ MOTIQ/
 | [`robot_controller`](robot_controller) | Task FSM, safety policy, backends, dashboard | Pydantic, FastAPI, RoboDK API, `ur_rtde` | 8765 (loopback) |
 | [`computer-vision`](computer-vision) | Detection, tracking, masks, calibration, Grok tasks, planner | Ultralytics, OpenCV, FastAPI, ffmpeg | 8000 |
 | [`computer-vision-to-app`](computer-vision-to-app) | Vision installer, `.env` wiring, video → tokens | Python standard library + planner | 8001 |
-| [`robot-chooser`](robot-chooser) | Arm catalog, hardware components, requirements report | Pydantic, PyYAML, stdlib HTTP server | 8770 (loopback) |
+| [`robot-chooser`](robot-chooser) | Arm catalog, hardware components, requirements report | Pydantic, PyYAML, stdlib HTTP server | 8771 (loopback) |
 
 Every folder has its own README with a file-level guide.
 
@@ -411,7 +411,7 @@ curl -X POST localhost:8765/operator/reset -H 'content-type: application/json' -
 | 8001 | Teach server | `0.0.0.0` by default |
 | 8080 | Arm bridge | `0.0.0.0`, needs `BRIDGE_KEY` of 8+ characters |
 | 8765 | Controller API and dashboard | `127.0.0.1`. Other addresses need `ROBOT_API_PASSWORD`. |
-| 8770 | robot-chooser UI and API | `127.0.0.1`, no authentication |
+| 8771 | robot-chooser UI and API | `127.0.0.1`, no authentication |
 | 20500 | RoboDK API | Local |
 
 > [!WARNING]
@@ -544,7 +544,7 @@ cd groky-app && npm run typecheck && npm run lint && npm run test:voice
 | `computer-vision` + `vision/grok` | 181 passed, 2 skipped |
 | `groky-app` `test:voice` | All checks passed |
 
-RoboDK and URSim integration tests are opt-in with `RUN_ROBODK_TESTS=1` and `RUN_URSIM_TESTS=1`. The repository has no CI yet.
+RoboDK and URSim integration tests are opt-in with `RUN_ROBODK_TESTS=1` and `RUN_URSIM_TESTS=1`. CI runs two GitHub Actions workflows: `desktop-ci.yml` (pull request checks for the desktop app, the mobile app and the teach server) and `desktop-release.yml` (builds the desktop installers on version tags). The suites above are not run in CI.
 
 > [!TIP]
 > **Before you run the suites**, a few things keep the results clean:
@@ -553,7 +553,7 @@ RoboDK and URSim integration tests are opt-in with `RUN_ROBODK_TESTS=1` and `RUN
 > - **No URSim or `ur_jog` driver on this PC:** add `--deselect tests/test_bridge_push_overview.py`. Those tests expect Docker with URSim and the physical-arm driver.
 > - **App checks:** use `npm run typecheck` and `npm run test:voice`. `npm run lint` applies strict React hook rules that some screens don't follow yet.
 > - **Benchmark:** `benchmark/cross_tokenize.py` looks for `Groky_Planner_Agent/` at the repo root. Copy or link `computer-vision/Groky_Planner_Agent` there first. That folder is the earlier standalone planner kept for the benchmark. The live one is `computer-vision/vision/planner`.
-> - **Faster clone:** the detector models make the full history about 70 MB. `git clone --depth 1` is enough to run everything.
+> - **Faster clone:** the detector models make a full clone about 150 MB. `git clone --depth 1` is enough to run everything.
 > - **Contributing:** add `__pycache__/`, `*.pyc` and `.DS_Store` to your global gitignore so they don't end up in commits.
 
 ## Troubleshooting

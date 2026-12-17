@@ -49,7 +49,7 @@ export async function setChooserUrl(url: string) {
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const base = await baseUrl();
-  if (!base) throw new Error('Set the robot-chooser URL in Settings (e.g. http://192.168.1.50:8770)');
+  if (!base) throw new Error('Set the robot-chooser URL in Settings (e.g. http://192.168.1.50:8771)');
   const r = await fetch(`${base}${path}`, {
     ...init,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(init?.headers || {}) },

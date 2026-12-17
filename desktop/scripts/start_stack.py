@@ -338,25 +338,48 @@ def stop_pid_tree(pid: int) -> None:
             stderr=subprocess.DEVNULL,
         )
         return
+    # spawn() puts each service in its own process group, so one signal to the group reaches every
+    # descendant, also where /proc cannot list them (macOS). A pid that leads no group of its own
+    # (not started by spawn) is stopped through its listed descendants only.
+    group = None
+    try:
+        if os.getpgid(pid) == pid != os.getpgrp():
+            group = pid
+    except OSError:
+        pass
     order: list[int] = []
     for item in reversed(descendant_pids(pid) + [pid]):
         if item not in order:
             order.append(item)
-    for item in order:
+
+    def send(sig: int) -> None:
+        if group is not None:
+            try:
+                os.killpg(group, sig)
+            except OSError:
+                pass
+        for item in order:
+            try:
+                os.kill(item, sig)
+            except OSError:
+                pass
+
+    def group_alive() -> bool:
+        if group is None:
+            return False
         try:
-            os.kill(item, signal.SIGTERM)
+            os.killpg(group, 0)
         except OSError:
-            pass
+            return False
+        return True
+
+    send(signal.SIGTERM)
     deadline = time.time() + 2
     while time.time() < deadline:
-        if all(not pid_alive(item) for item in order):
+        if all(not pid_alive(item) for item in order) and not group_alive():
             return
         time.sleep(0.05)
-    for item in order:
-        try:
-            os.kill(item, signal.SIGKILL)
-        except OSError:
-            pass
+    send(signal.SIGKILL)
 
 
 def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> subprocess.Popen:
@@ -367,9 +390,12 @@ def spawn(name: str, argv: list[str], cwd: Path, env: dict | None = None) -> sub
     print(f"[stack] {name}: {' '.join(argv)}", flush=True)
     print(f"[stack] status: Starting {status_label(name)}...", flush=True)
     spawn_specs[name] = (list(argv), cwd, env)
-    # Stay in this process group so a SIGTERM reaches this launcher. If the launcher is
+    # Each service leads its own process group, so stop_pid_tree can signal the whole tree. This
+    # launcher handles SIGINT/SIGTERM itself (cleanup) and stops the groups. If the launcher is
     # killed outright, each service still gets SIGTERM (Linux parent-death signal).
     extra: dict = {}
+    if sys.platform != "win32":
+        extra["start_new_session"] = True
     if sys.platform.startswith("linux"):
         extra["preexec_fn"] = die_with_parent
     p = subprocess.Popen(argv, cwd=str(cwd), env=e, **extra)

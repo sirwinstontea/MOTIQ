@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from vision.grok.voice_tools import TOOLS as VOICE_TOOLS

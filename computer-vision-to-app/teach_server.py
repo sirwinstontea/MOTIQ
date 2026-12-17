@@ -247,6 +247,13 @@ class Handler(BaseHTTPRequestHandler):
         self._cors()
         self.end_headers()
 
+    def _length(self) -> int | None:
+        """Content-Length as an int (0 when the header is missing), None when it is not a number."""
+        try:
+            return int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+
     def _open(self) -> bool:
         if session_open(self.headers.get("X-Motiq-Session"), os.environ.get("MOTIQ_SESSION_TOKEN")):
             return True
@@ -375,26 +382,39 @@ class Handler(BaseHTTPRequestHandler):
         import base64
         import subprocess
 
-        from vision.planner.frames import ffmpeg_exe  # system ffmpeg, else imageio-ffmpeg
-
         try:
             body = json.loads(self.rfile.read(n))
+            if not isinstance(body, dict):
+                raise TypeError("body must be a JSON object")
             frames = [base64.b64decode(f) for f in body.get("frames") or []]
         except (ValueError, TypeError):
             return self._send(400, {"ok": False, "error": "bad JSON"})
         if len(frames) < 2:
             return self._send(400, {"ok": False, "error": "need at least 2 frames"})
-        fps = max(0.5, min(30.0, float(body.get("fps") or 5)))
+        try:
+            raw_fps = body.get("fps")
+            fps = 5.0 if raw_fps is None else float(raw_fps)
+            if isinstance(raw_fps, bool):
+                raise ValueError("fps")
+            audio = base64.b64decode(body["audio"], validate=True) if body.get("audio") else None
+        except (ValueError, TypeError):
+            return self._send(400, {"ok": False, "error": "bad fps or audio"})
+        fps = max(0.5, min(30.0, fps))
+        if not isinstance(body.get("goal") or "", str):
+            return self._send(400, {"ok": False, "error": "goal must be text"})
         goal = (body.get("goal") or "").strip() or None
+
+        from vision.planner.frames import ffmpeg_exe  # system ffmpeg, else imageio-ffmpeg
+
         with tempfile.TemporaryDirectory(prefix="motiq-teach-") as tmp:
             d = Path(tmp)
             for i, f in enumerate(frames):
                 (d / f"f_{i:05d}.jpg").write_bytes(f)
             cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-framerate", f"{fps:g}",
                    "-i", str(d / "f_%05d.jpg")]
-            if body.get("audio"):
-                ext = ".webm" if "webm" in (body.get("audio_mime") or "") else ".m4a"
-                (d / f"audio{ext}").write_bytes(base64.b64decode(body["audio"]))
+            if audio is not None:
+                ext = ".webm" if "webm" in str(body.get("audio_mime") or "") else ".m4a"
+                (d / f"audio{ext}").write_bytes(audio)
                 cmd += ["-i", str(d / f"audio{ext}"), "-c:a", "aac"]
             # even width/height for yuv420p
             cmd += ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
@@ -420,15 +440,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         url = urlparse(self.path)
         if url.path == "/voice_key":
-            return self._voice_key(int(self.headers.get("Content-Length") or 0))
+            n = self._length()
+            if n is None:
+                return self._send(400, {"ok": False, "error": "bad Content-Length"})
+            return self._voice_key(n)
         if url.path == "/skills":
             if not self._open():
                 return None
-            return self._save_skill(int(self.headers.get("Content-Length") or 0))
+            n = self._length()
+            if n is None:
+                return self._send(400, {"ok": False, "error": "bad Content-Length"})
+            return self._save_skill(n)
         if url.path == "/teach_frames":
             if not self._open():
                 return None
-            n = int(self.headers.get("Content-Length") or 0)
+            n = self._length()
+            if n is None:
+                return self._send(400, {"ok": False, "error": "bad Content-Length"})
             if not 0 < n <= MAX_BYTES:
                 return self._send(400, {"ok": False, "error": "empty or too large"})
             return self._frames(n)
@@ -436,7 +464,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._open():
             return None
-        n = int(self.headers.get("Content-Length") or 0)
+        n = self._length()
+        if n is None:
+            return self._send(400, {"ok": False, "error": "bad Content-Length"})
         if n <= 0:
             return self._send(400, {"ok": False, "error": "send the video file as the request body"})
         if n > MAX_BYTES:
